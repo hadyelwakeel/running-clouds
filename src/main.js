@@ -315,6 +315,10 @@ function boot() {
     storageSet(STORAGE_HERO, id);
     syncHeroCards();
     hero.setHero(id);
+    // Rashida only walks with Bakkar.
+    const goatOn = id === 'bakkar';
+    rashida.mesh.visible = goatOn;
+    rashida.shadow.visible = goatOn;
     hero.preloadHero(id).then(() => {
       if (selectedHero === id) hero.play(hero.mode || 'idle', { force: true, restart: true });
     }).catch(() => {});
@@ -1663,7 +1667,7 @@ function boot() {
       }, camera);
       if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed); }
       else { world.update(dt, elapsed, player.pos); }
-      rashida.update(dt, player, camera, elapsed);
+      if (selectedHero === 'bakkar') rashida.update(dt, player, camera, elapsed);
       updateHud();
     } else if (state === 'title') {
       hero.group.position.copy(player.pos);
@@ -1679,7 +1683,7 @@ function boot() {
       computeFollowCamera(dt, true, false);
       if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(0, elapsed); }
       else { world.update(dt, elapsed, player.pos); }
-      rashida.update(dt, player, camera, elapsed);
+      if (selectedHero === 'bakkar') rashida.update(dt, player, camera, elapsed);
     } else if (state === 'paused') {
       // Keep current pose; just billboard to camera.
       const pauseYawDiff = Math.atan2(Math.sin(cam.yaw - player.heading), Math.cos(cam.yaw - player.heading));
@@ -1699,7 +1703,7 @@ function boot() {
       if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed); }
       else { world.update(dt, elapsed, player.pos); }
       computeFollowCamera(dt, false, true);
-      rashida.update(dt, player, camera, elapsed);
+      if (selectedHero === 'bakkar') rashida.update(dt, player, camera, elapsed);
       if (winRevealTimer > 0) {
         winRevealTimer -= dt;
         if (winRevealTimer <= 0) showWinScreen();

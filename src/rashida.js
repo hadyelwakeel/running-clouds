@@ -75,6 +75,8 @@ export function createRashida(scene, baseUrl) {
   shadow.renderOrder = 2;
   scene.add(shadow);
 
+  const _scratchA = new THREE.Vector3();
+  const _scratchB = new THREE.Vector3();
   const pos = new THREE.Vector3(0, 0, 2.5);
   const vel = new THREE.Vector3();
   const target = new THREE.Vector3(0, 0, 2.5);
@@ -93,7 +95,7 @@ export function createRashida(scene, baseUrl) {
   let modeTimer = 0;
   let sideSign = 1;
 
-  function setTex(t) { if (mat.map !== t) { mat.map = t; mat.needsUpdate = true; } }
+  function setTex(t) { if (mat.map !== t) { const first = !mat.map; mat.map = t; if (first) mat.needsUpdate = true; } }
 
   function pickMode() {
     const r = Math.random();
@@ -122,7 +124,7 @@ export function createRashida(scene, baseUrl) {
     if (modeTimer <= 0) pickMode();
 
     // Desired target around player (free but within radius)
-    const toPlayer = new THREE.Vector3().subVectors(player.pos, pos);
+    const toPlayer = _scratchA.subVectors(player.pos, pos);
     const distToPlayer = toPlayer.length();
 
     // hard leash
@@ -168,7 +170,7 @@ export function createRashida(scene, baseUrl) {
     target.set(tx, player.pos.y, tz);
 
     // movement
-    const toTarget = new THREE.Vector3().subVectors(target, pos);
+    const toTarget = _scratchB.subVectors(target, pos);
     toTarget.y = 0;
     const distToTarget = toTarget.length();
     const playerSpeed = Math.hypot(player.vel.x, player.vel.z);

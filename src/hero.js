@@ -181,6 +181,9 @@ function getBoyFrontRunTextures() {
 
   function preloadHero(id) {
     const hid = HEROES[id] ? id : 'girl';
+    // Start the backward-facing set loading with everything else, so the first
+    // backward step never decodes 8 full-size textures mid-run.
+    if (hid === 'girl') getBoyFrontRunTextures();
     const sheets = [...STATES];
     // Bakkar directional sheets are loaded on demand (only when matching camera).
     return Promise.all(sheets.map((s) => ensureTexture(hid, s)));
@@ -390,7 +393,7 @@ function getBoyFrontRunTextures() {
         // back/rear: use BakkarRun controller
         const tex = getTexture('bakkar', 'run');
         if (tex) {
-          if (material.map !== tex) { material.map = tex; material.needsUpdate = true; }
+          if (material.map !== tex) { material.map = tex; }
           tex.repeat.set(FRAME_W, FRAME_H);
           if (bakkarRunTexture !== tex) { bakkarRunTexture = tex; bakkarRunCtrl = createBakkarRun(tex); }
           if (bakkarRunCtrl) bakkarRunCtrl(dt, speedRatio * 0.75);
@@ -409,7 +412,7 @@ function getBoyFrontRunTextures() {
           const frameDur = 1 / Math.max(6, 10 * Math.max(0.35, speedRatio));
           while (boyFrontRunClock >= frameDur) { boyFrontRunClock -= frameDur; boyFrontRunFrame = (boyFrontRunFrame + 1) % seq.length; }
           const t = seq[boyFrontRunFrame];
-          if (material.map !== t) { material.map = t; material.needsUpdate = true; }
+          if (material.map !== t) { material.map = t; }
           if (t.image && t.image.width) { t.repeat.set(1, 1); t.offset.set(0, 0); }
           else { t.repeat.set(1, 1); t.offset.set(0, 0); }
           currentSheet = 'boy-front-run';
