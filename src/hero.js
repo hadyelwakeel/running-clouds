@@ -85,8 +85,10 @@ const BAKKAR_FRAME_URLS = {
 };
 
 const BAKKAR_SHEETS = {
-  run: ['jump_02', 'jump_03', 'jump_02', 'jump_03', 'jump_05', 'jump_06', 'jump_05', 'jump_06'],
-  jump: ['jump_01', 'jump_02', 'jump_03', 'jump_04', 'jump_05', 'jump_06', 'jump_06', 'jump_01'],
+  // Approximate run cycle from available jump frames (no dedicated run sheet in pack).
+  run: ['jump_06', 'jump_01', 'jump_02', 'jump_01', 'jump_06', 'jump_01', 'jump_02', 'jump_01'],
+  // idle=0, takeoff=1, rise=2, rise2=3, apex=4, descent=5, land=6, recover=7
+  jump: ['jump_06', 'jump_02', 'jump_03', 'jump_03', 'jump_04', 'jump_05', 'jump_06', 'jump_01'],
   collision: ['fall_01', 'fall_02', 'fall_03', 'fall_04', 'fall_03', 'fall_04', 'fall_04', 'fall_04'],
   win: ['jump_01', 'jump_02', 'jump_03', 'jump_04', 'jump_04', 'jump_03', 'jump_04', 'jump_04'],
   loss: ['fall_01', 'fall_02', 'fall_03', 'fall_04', 'fall_04', 'fall_04', 'fall_04', 'fall_04'],
