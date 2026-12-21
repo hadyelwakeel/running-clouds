@@ -59,7 +59,6 @@ function boot() {
   document.body.classList.toggle('is-touch', touchDevice);
   document.body.classList.toggle('is-muted', audio.isMuted());
   document.body.classList.add('is-title');
-  applyTouchControlsSetting();
 
   // ————————————————————————————— Renderer —————————————————————————————
   const app = $('app');
@@ -801,6 +800,7 @@ function boot() {
       ui.settingsTouchControlsBtn.classList.toggle('off', !touchControlsEnabled);
     }
   }
+  applyTouchControlsSetting();
 
   function syncSettingsUi() {
     if (ui.settingsMuteBtn) {
