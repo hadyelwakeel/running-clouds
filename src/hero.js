@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createBakkarRun } from './BakkarRun.mjs';
 
 const HEROES = {
   girl: { name: 'Sofi', label: 'Sky Runner', tagline: 'Koala on board. Eyes on the horizon.', color: '#ffb38f' },
@@ -15,7 +16,7 @@ const FRAME_COUNT = COLS * ROWS;
 
 const RUN_FPS = 12;
 const COLLISION_DURATION = 1.25;
-const CELEBRATE_DURATION = 1.6;
+const CELEBRATE_DURATION = 1.8;
 
 // Shared scratch to avoid per-frame allocations.
 const _lookTarget = new THREE.Vector3();
@@ -59,84 +60,8 @@ function loadTexture(loader, url) {
   });
 }
 
-function loadImage(url) {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = () => { console.warn('[hero] failed to load image', url); resolve(null); };
-    img.src = url;
-  });
-}
-
-const BAKKAR_FRAME_URLS = {
-  jump_01: '/actors/bakkar/jump/jump_01_crouch.png',
-  jump_02: '/actors/bakkar/jump/jump_02_takeoff.png',
-  jump_03: '/actors/bakkar/jump/jump_03_rise.png',
-  jump_04: '/actors/bakkar/jump/jump_04_apex.png',
-  jump_05: '/actors/bakkar/jump/jump_05_descend.png',
-  jump_06: '/actors/bakkar/jump/jump_06_land.png',
-  fall_01: '/actors/bakkar/fall/fall_01_stumble.png',
-  fall_02: '/actors/bakkar/fall/fall_02_airborne.png',
-  fall_03: '/actors/bakkar/fall/fall_03_ground_birds.png',
-  fall_04: '/actors/bakkar/fall/fall_04_situp_birds.png',
-  back: '/actors/bakkar/views/view_back.png',
-  front: '/actors/bakkar/views/view_front.png',
-};
-
-const BAKKAR_SHEETS = {
-  // Approximate run cycle from available jump frames (no dedicated run sheet in pack).
-  run: ['jump_06', 'jump_06', 'jump_02', 'jump_02', 'jump_06', 'jump_06', 'jump_01', 'jump_01'],
-  // idle=0, takeoff=1, rise=2, rise2=3, apex=4, descent=5, land=6, recover=7
-  jump: ['jump_06', 'jump_02', 'jump_03', 'jump_03', 'jump_04', 'jump_05', 'jump_06', 'jump_01'],
-  collision: ['fall_01', 'fall_02', 'fall_03', 'fall_04', 'fall_03', 'fall_04', 'fall_04', 'fall_04'],
-  win: ['jump_01', 'jump_02', 'jump_03', 'jump_04', 'jump_04', 'jump_03', 'jump_04', 'jump_04'],
-  loss: ['fall_01', 'fall_02', 'fall_03', 'fall_04', 'fall_04', 'fall_04', 'fall_04', 'fall_04'],
-};
-
-async function buildBakkarSheetTexture(state) {
-  const keys = BAKKAR_SHEETS[state] || BAKKAR_SHEETS.jump;
-  const unique = [...new Set(keys)];
-  const images = await Promise.all(unique.map((k) => loadImage(BAKKAR_FRAME_URLS[k])));
-  const map = new Map();
-  unique.forEach((k, i) => map.set(k, images[i]));
-
-  const cellW = 384;
-  const cellH = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = cellW * COLS;
-  canvas.height = cellH * ROWS;
-  const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-  for (let i = 0; i < FRAME_COUNT; i++) {
-    const key = keys[i % keys.length];
-    const img = map.get(key);
-    const col = i % COLS;
-    const row = Math.floor(i / COLS);
-    const dx = col * cellW;
-    const dy = row * cellH;
-    if (!img) continue;
-    // Source is 1024x1024, ground near bottom (y=990). Fit into 384x512 with feet near bottom.
-    const scale = cellH / 1024;
-    const dw = 1024 * scale;
-    const dh = 1024 * scale;
-    const ox = dx + (cellW - dw) / 2;
-    const oy = dy + (cellH - dh); // align bottom
-    ctx.drawImage(img, ox, oy, dw, dh);
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = true;
-  tex.repeat.set(FRAME_W, FRAME_H);
-  tex.needsUpdate = true;
-  return tex;
-}
+// Bakkar uses the same 4x2 sheets as other heroes, plus optional directional sheets.
+const BAKKAR_EXTRA_SHEETS = ['run-front', 'run-right', 'jump-front', 'turn'];
 
 export function createHero(initialId = 'girl') {
   const root = new THREE.Group();
@@ -200,6 +125,8 @@ export function createHero(initialId = 'girl') {
   let onAnimEnd = null;
   let currentSheet = 'jump';
   let visible = true;
+  let bakkarRunCtrl = null;
+  let bakkarRunTexture = null;
 
   function textureKey(id, state) {
     return `${id}:${state}`;
@@ -213,16 +140,13 @@ export function createHero(initialId = 'girl') {
     const key = textureKey(id, state);
     if (textureCache.has(key)) return Promise.resolve(textureCache.get(key));
     if (pending.has(key)) return pending.get(key);
-    const p = (id === 'bakkar'
-      ? buildBakkarSheetTexture(state)
-      : loadTexture(loader, sheetUrl(id, state))
-    ).then((tex) => {
+    const p = loadTexture(loader, sheetUrl(id, state)).then((tex) => {
       pending.delete(key);
       if (tex) textureCache.set(key, tex);
       return tex;
     }).catch((err) => {
       pending.delete(key);
-      console.warn('[hero] texture build failed', id, state, err);
+      console.warn('[hero] texture load failed', id, state, err);
       return null;
     });
     pending.set(key, p);
@@ -231,7 +155,9 @@ export function createHero(initialId = 'girl') {
 
   function preloadHero(id) {
     const hid = HEROES[id] ? id : 'girl';
-    return Promise.all(STATES.map((s) => ensureTexture(hid, s)));
+    const sheets = [...STATES];
+    // Bakkar directional sheets are loaded on demand (only when matching camera).
+    return Promise.all(sheets.map((s) => ensureTexture(hid, s)));
   }
 
   function getTexture(id, state) {
@@ -314,6 +240,8 @@ export function createHero(initialId = 'girl') {
     if (!HEROES[id]) return;
     if (heroId === id) return;
     heroId = id;
+    bakkarRunCtrl = null;
+    bakkarRunTexture = null;
     // Re-apply current visual on new hero sheets.
     const m = mode;
     mode = '__reset__';
@@ -362,50 +290,47 @@ export function createHero(initialId = 'girl') {
       }
     }
 
-    // Subtle squash on landing is handled by game; keep scale stable.
-    // (No per-frame allocations here.)
-
     if (locked) {
       animTime += dt;
       const t = Math.min(1, animTime / Math.max(0.001, animDuration));
-      // Map t to frames 0..7 across the duration, hold last frame.
       const frame = Math.min(FRAME_COUNT - 1, Math.floor(t * FRAME_COUNT));
       applyFrame(frame);
       if (t >= 1 && onAnimEnd) {
         const cb = onAnimEnd;
         onAnimEnd = null;
-        // keep locked so we hold pose 7; caller may force next anim.
         cb();
       }
       return;
     }
 
     const frontView = !!state.frontView;
+    const speed = state.speed || 0;
+    const speedRatio = Math.max(0, Math.min(1.25, speed / 8.8));
+    const viewSector = state.viewSector || (frontView ? 'front' : 'back'); // front|right|back|left
 
-    // Gameplay-driven modes.
     if (mode === 'jump') {
-      if (frontView) {
-        // No front-facing jump sheet; use win pose 0 as a readable front pose.
-        if (currentSheet !== 'win' || frameIndex !== 0) setSheet('win', 0);
-        return;
-      }
-      // Poses 1-3 takeoff/ascent, 4 near apex, 5 descent, 6-7 ground contact/recovery.
       const vy = state.vy || 0;
       const grounded = !!state.grounded;
       let pose;
-      if (grounded) {
-        const speed = state.speed || 0;
-        pose = speed > 0.6 ? 7 : 6;
-      } else if (vy > 3.2) {
-        pose = 1;
-      } else if (vy > 1.2) {
-        pose = 2;
-      } else if (vy > 0.2) {
-        pose = 3;
-      } else if (vy > -1.4) {
-        pose = 4;
-      } else {
-        pose = 5;
+      if (grounded) { pose = speed > 0.6 ? 7 : 6; }
+      else if (vy > 3.2) pose = 1;
+      else if (vy > 1.2) pose = 2;
+      else if (vy > 0.2) pose = 3;
+      else if (vy > -1.4) pose = 4;
+      else pose = 5;
+
+      if (heroId === 'bakkar') {
+        const sheet = (viewSector === 'front') ? 'jump-front' : 'jump';
+        if (currentSheet !== sheet) setSheet(sheet, pose);
+        else applyFrame(pose);
+        if (viewSector === 'left') mesh.scale.x = -Math.abs(mesh.scale.x || 1);
+        else if (viewSector === 'right') mesh.scale.x = Math.abs(mesh.scale.x || 1);
+        return;
+      }
+
+      if (frontView) {
+        if (currentSheet !== 'win' || frameIndex !== 0) setSheet('win', 0);
+        return;
       }
       if (currentSheet !== 'jump') setSheet('jump', pose);
       else applyFrame(pose);
@@ -413,28 +338,61 @@ export function createHero(initialId = 'girl') {
     }
 
     if (mode === 'run') {
+      if (heroId === 'bakkar') {
+        if (viewSector === 'front') {
+          if (currentSheet !== 'run-front') { setSheet('run-front', 0); frameClock = 0; }
+          frameClock += dt;
+          const frameDur = 1 / 16;
+          while (frameClock >= frameDur) { frameClock -= frameDur; applyFrame((frameIndex + 1) % FRAME_COUNT); }
+          mesh.scale.x = Math.abs(mesh.scale.x || 1);
+          return;
+        }
+        if (viewSector === 'right' || viewSector === 'left') {
+          if (currentSheet !== 'run-right') { setSheet('run-right', 0); frameClock = 0; }
+          frameClock += dt;
+          const frameDur = 1 / 16;
+          while (frameClock >= frameDur) { frameClock -= frameDur; applyFrame((frameIndex + 1) % FRAME_COUNT); }
+          mesh.scale.x = viewSector === 'left' ? -Math.abs(mesh.scale.x || 1) : Math.abs(mesh.scale.x || 1);
+          return;
+        }
+        // back/rear: use BakkarRun controller
+        const tex = getTexture('bakkar', 'run');
+        if (tex) {
+          if (material.map !== tex) { material.map = tex; material.needsUpdate = true; }
+          tex.repeat.set(FRAME_W, FRAME_H);
+          if (bakkarRunTexture !== tex) { bakkarRunTexture = tex; bakkarRunCtrl = createBakkarRun(tex); }
+          if (bakkarRunCtrl) bakkarRunCtrl(dt, speedRatio);
+          currentSheet = 'run';
+          mesh.visible = visible;
+          mesh.scale.x = Math.abs(mesh.scale.x || 1);
+          return;
+        }
+      }
+
       if (frontView) {
-        // No front-facing run sheet; use win frames as a lively front-facing fallback.
         if (currentSheet !== 'win') { setSheet('win', 0); frameClock = 0; }
         frameClock += dt;
         const frameDur = 1 / 8;
-        while (frameClock >= frameDur) {
-          frameClock -= frameDur;
-          applyFrame((frameIndex + 1) % FRAME_COUNT);
-        }
+        while (frameClock >= frameDur) { frameClock -= frameDur; applyFrame((frameIndex + 1) % FRAME_COUNT); }
         return;
       }
       if (currentSheet !== 'run') setSheet('run', 0);
       frameClock += dt;
       const frameDur = 1 / RUN_FPS;
-      while (frameClock >= frameDur) {
-        frameClock -= frameDur;
-        applyFrame((frameIndex + 1) % FRAME_COUNT);
-      }
+      while (frameClock >= frameDur) { frameClock -= frameDur; applyFrame((frameIndex + 1) % FRAME_COUNT); }
       return;
     }
 
     // idle
+    if (heroId === 'bakkar') {
+      const sheet = (viewSector === 'front') ? 'jump-front' : 'jump';
+      if (currentSheet !== sheet || frameIndex !== 0) setSheet(sheet, 0);
+      if (viewSector === 'left') mesh.scale.x = -Math.abs(mesh.scale.x || 1);
+      else if (viewSector === 'right') mesh.scale.x = Math.abs(mesh.scale.x || 1);
+      else mesh.scale.x = Math.abs(mesh.scale.x || 1);
+      return;
+    }
+
     if (frontView) {
       if (currentSheet !== 'win' || frameIndex !== 0) setSheet('win', 0);
       return;
@@ -449,6 +407,8 @@ export function createHero(initialId = 'girl') {
     onAnimEnd = null;
     mode = 'idle';
     resetAnim();
+    bakkarRunCtrl = null;
+    bakkarRunTexture = null;
     setSheet('jump', 0);
     mesh.visible = true;
     shadow.visible = true;

@@ -1296,7 +1296,12 @@ function boot() {
       }
 
       const yawDiff = Math.atan2(Math.sin(cam.yaw - player.heading), Math.cos(cam.yaw - player.heading));
-      const frontView = Math.abs(yawDiff) > Math.PI * 0.55;
+      const ad = Math.abs(yawDiff);
+      let viewSector = 'back';
+      if (ad < Math.PI * 0.40) viewSector = 'back';
+      else if (ad > Math.PI * 0.55) viewSector = 'front';
+      else viewSector = (yawDiff > 0 ? 'right' : 'left');
+      const frontView = viewSector === 'front';
       // Flip horizontally based on movement relative to camera so body/face turns with direction.
       const camRightX = Math.cos(cam.yaw);
       const camRightZ = -Math.sin(cam.yaw);
@@ -1318,6 +1323,7 @@ function boot() {
         grounded: player.grounded,
         vy: player.vel.y,
         frontView,
+        viewSector,
       }, camera);
       world.update(dt, elapsed, player.pos);
       updateHud();
