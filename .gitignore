@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.DS_Store
+Thumbs.db
+*.log
+.vite/
+RunningClouds-Frames.zip
+.continue/
+Audio/
+archive/

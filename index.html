@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#16243f" />
+    <meta name="description" content="Running Clouds — a quiet sprint across floating sky islands above a golden sea of clouds." />
+    <title>Running Clouds — Chapter I: The Skyway</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Crect width='44' height='44' rx='12' fill='%231d2f52'/%3E%3Cpath d='M11 28h20a5 5 0 0 0 .6-9.9 8 8 0 0 0-15.3-1.9A6 6 0 0 0 11 28Z' fill='%23ffd08a'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app" aria-label="Running Clouds 3D world"></div>
+    <div id="vignette" aria-hidden="true"></div>
+    <div id="flash" aria-hidden="true"></div>
+
+    <header id="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 44 44" fill="none">
+            <circle cx="22" cy="22" r="21" stroke="currentColor" stroke-opacity=".35" />
+            <path d="M12.5 27.5h18.2a4.9 4.9 0 0 0 .7-9.75 7.8 7.8 0 0 0-14.95-1.9 5.9 5.9 0 0 0-3.95 11.65Z" fill="currentColor" />
+            <path d="M17 31.5h9" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        </span>
+        <span class="brand-copy">
+          <span class="brand-name">Running Clouds</span>
+          <span class="brand-sub">Chapter I · The Skyway</span>
+        </span>
+      </div>
+
+      <div class="top-actions">
+        <button id="homeBtn" class="icon-btn hidden" type="button" aria-label="Home" title="Home">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5 12 3l9 7.5" />
+            <path d="M5.5 9.8V21h13V9.8" />
+            <path d="M9.5 21v-5.5h5V21" />
+          </svg>
+        </button>
+        <button id="settingsBtn" class="icon-btn" type="button" aria-label="Settings" title="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v2.2M12 18.8V21M4.2 12H3M21 12h-1.2M5.8 5.8 4.7 4.7M19.3 19.3l-1.1-1.1M18.2 5.8l1.1-1.1M4.7 19.3l1.1-1.1" />
+            <circle cx="12" cy="12" r="3.5" />
+          </svg>
+        </button>
+        <button id="soundBtn" class="icon-btn" type="button" aria-label="Toggle sound" title="Sound">
+          <svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 9.5v5h3.2l4.3 3.6V5.9L7.2 9.5H4Z" />
+            <path d="M15.2 9a4.2 4.2 0 0 1 0 6" />
+            <path d="M17.8 6.6a7.8 7.8 0 0 1 0 10.8" />
+          </svg>
+          <svg class="icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 9.5v5h3.2l4.3 3.6V5.9L7.2 9.5H4Z" />
+            <path d="m15.5 9.5 5 5m0-5-5 5" />
+          </svg>
+        </button>
+        <button id="pauseBtn" class="icon-btn hidden" type="button" aria-label="Pause run" title="Pause (Esc)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+            <path d="M9 6.5v11M15 6.5v11" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="hud" aria-live="off">
+      <section class="hud-card mission">
+        <div class="hud-label"><span class="pulse-dot"></span> Skyway ascent</div>
+        <div class="mission-numbers">
+          <strong id="distNow">0</strong><span> / 720 m</span>
+        </div>
+        <div class="progress" role="progressbar" aria-label="Distance to the golden gate" aria-valuemin="0" aria-valuemax="720" aria-valuenow="0">
+          <div id="progressFill"></div>
+          <div class="progress-pip" id="progressPip"></div>
+        </div>
+      </section>
+
+      <section class="hud-card motes-card">
+        <span class="mote-glyph" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <path d="M16 2.5 20 12l9.5 4-9.5 4-4 9.5L12 20l-9.5-4L12 12l4-9.5Z" fill="currentColor" />
+            <path d="M16 8.5 18.1 13.9 23.5 16l-5.4 2.1L16 23.5l-2.1-5.4L8.5 16l5.4-2.1L16 8.5Z" fill="#fff8e6" fill-opacity=".8" />
+          </svg>
+        </span>
+        <div>
+          <div class="hud-label">Sun motes</div>
+          <div class="motes-numbers"><strong id="moteNow">0</strong><span id="moteTotal"> / 0</span></div>
+        </div>
+      </section>
+
+      <div id="tutorial" class="tutorial">
+        <span class="tutorial-line desktop-only">
+          <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> run <i></i> <kbd>Space</kbd> leap <i></i> drag to look
+        </span>
+        <span class="tutorial-line touch-only">
+          <span class="tut-seg">Drag the left pad to run</span>
+          <i></i>
+          <span class="tut-seg">tap <strong>Leap</strong> to jump</span>
+          <i></i>
+          <span class="tut-seg">swipe to look</span>
+        </span>
+      </div>
+
+      <div id="toast" class="toast" role="status"></div>
+    </div>
+
+    <div id="mobileControls">
+      <div id="joystick" aria-hidden="true">
+        <div id="joystick-base">
+          <span class="joy-arrow joy-up">▲</span>
+          <span class="joy-arrow joy-right">▲</span>
+          <span class="joy-arrow joy-down">▲</span>
+          <span class="joy-arrow joy-left">▲</span>
+          <div id="joystick-stick">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 5v14M6 11l6-6 6 6" />
+            </svg>
+          </div>
+        </div>
+      </div>
+      <button id="jumpBtn" type="button" aria-label="Jump">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 19V6M6 12l6-6 6 6" />
+        </svg>
+        <span>Leap</span>
+      </button>
+    </div>
+
+    <!-- Start screen -->
+    <section id="screenStart" class="screen screen-start">
+      <div class="start-content">
+        <div class="eyebrow"><span class="eyebrow-line"></span> Chapter I — The Skyway</div>
+        <h1>Running<br /><em>Clouds</em></h1>
+        <p class="lede">
+          A quiet sprint above the sea of clouds. Gather lost sun motes, leap between drifting islands, and reach the
+          golden gate at the edge of evening.
+        </p>
+
+        <div class="hero-select" aria-label="Choose your runner">
+          <div class="hero-select-label">
+            <span class="hero-select-line"></span>
+            <span>Choose your runner</span>
+            <span class="hero-select-line"></span>
+          </div>
+          <div class="hero-cards">
+            <button class="hero-card selected" type="button" data-hero="girl" aria-pressed="true" aria-label="Select Sofi">
+              <span class="hero-card-glow"></span>
+              <span class="hero-card-art">
+                <img class="hero-card-img" src="/actors/girl-run.png" alt="" loading="eager" draggable="false" />
+              </span>
+              <span class="hero-card-meta">
+                <span class="hero-card-name">Sofi</span>
+                <span class="hero-card-tag">Koala on board · sky runner</span>
+              </span>
+              <span class="hero-card-check" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>
+              </span>
+            </button>
+            <button class="hero-card" type="button" data-hero="bobo" aria-pressed="false" aria-label="Select Bobo">
+              <span class="hero-card-glow"></span>
+              <span class="hero-card-art">
+                <img class="hero-card-img" src="/actors/bobo-run.png" alt="" loading="eager" draggable="false" />
+              </span>
+              <span class="hero-card-meta">
+                <span class="hero-card-name">Bobo</span>
+                <span class="hero-card-tag">Donut powered · cloud cruiser</span>
+              </span>
+              <span class="hero-card-check" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>
+              </span>
+            </button>
+            <button class="hero-card" type="button" data-hero="bakkar" aria-pressed="false" aria-label="Select Bakkar">
+              <span class="hero-card-glow"></span>
+              <span class="hero-card-art">
+                <img class="hero-card-img hero-card-img-single" src="/actors/bakkar/views/view_front.png" alt="" loading="eager" draggable="false" />
+              </span>
+              <span class="hero-card-meta">
+                <span class="hero-card-name">Bakkar</span>
+                <span class="hero-card-tag">Green cap · desert dash</span>
+              </span>
+              <span class="hero-card-check" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="start-actions">
+          <button id="startBtn" class="btn btn-primary" type="button">
+            <span>Begin the ascent</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 12h14M13 6l6 6-6 6" />
+            </svg>
+          </button>
+          <div class="best-badge">
+            <span>Personal best</span>
+            <strong id="bestStart">No runs yet</strong>
+          </div>
+        </div>
+        <div class="control-hints">
+          <div class="hint desktop-only"><span class="keycap">W</span><span class="keycap">A</span><span class="keycap">S</span><span class="keycap">D</span><span>run</span></div>
+          <div class="hint desktop-only"><span class="keycap wide">Space</span><span>leap</span></div>
+          <div class="hint desktop-only"><span class="mouse-icon"></span><span>drag to look</span></div>
+          <div class="hint touch-only"><span class="touch-chip">Left pad</span><span>run</span></div>
+          <div class="hint touch-only"><span class="touch-chip coral">Leap</span><span>jump</span></div>
+          <div class="hint touch-only"><span class="touch-chip">Swipe</span><span>look around</span></div>
+        </div>
+      </div>
+      <div class="start-footer desktop-only">
+        <span><b>720 m</b> of open sky</span>
+        <span class="foot-dot"></span>
+        <span id="startMotes"><b>0</b> sun motes</span>
+        <span class="foot-dot"></span>
+        <span><b>Golden hour</b>, endless horizon</span>
+      </div>
+    </section>
+
+    <!-- Pause screen -->
+    <section id="screenPause" class="screen screen-center hidden" aria-hidden="true">
+      <div class="glass-card pause-card">
+        <div class="eyebrow centered">Taking a breath</div>
+        <h2 class="serif-title">Above the noise.</h2>
+        <p class="card-copy">The clouds will wait. Pick the run back up whenever you are ready.</p>
+        <div class="pause-stats">
+          <div><span>Distance</span><strong id="pauseDist">0 m</strong></div>
+          <div><span>Sun motes</span><strong id="pauseMotes">0</strong></div>
+          <div><span>Run time</span><strong id="pauseTime">0:00</strong></div>
+        </div>
+        <div class="card-actions">
+          <button id="resumeBtn" class="btn btn-primary" type="button">
+            <span>Keep running</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 12h14M13 6l6 6-6 6" />
+            </svg>
+          </button>
+          <button id="restartBtn" class="btn btn-ghost" type="button">Restart run</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings screen -->
+    <section id="screenSettings" class="screen screen-center hidden" aria-hidden="true">
+      <div class="glass-card settings-card">
+        <div class="eyebrow centered">Settings</div>
+        <h2 class="serif-title">Tune the sky.</h2>
+        <div class="settings-list">
+          <label class="setting-row">
+            <span class="setting-label">Sound</span>
+            <button id="settingsMuteBtn" class="setting-toggle" type="button" aria-pressed="false">On</button>
+          </label>
+          <label class="setting-row">
+            <span class="setting-label">Music</span>
+            <input id="musicVolume" class="setting-range" type="range" min="0" max="100" value="28" />
+          </label>
+          <label class="setting-row">
+            <span class="setting-label">Birds</span>
+            <input id="ambienceVolume" class="setting-range" type="range" min="0" max="100" value="18" />
+          </label>
+        </div>
+        <div class="card-actions">
+          <button id="settingsCloseBtn" class="btn btn-primary" type="button"><span>Done</span></button>
+          <button id="settingsHomeBtn" class="btn btn-ghost" type="button">Home</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Win screen -->
+    <section id="screenWin" class="screen screen-center hidden" aria-hidden="true">
+      <div class="glass-card win-card">
+        <div class="win-sun" aria-hidden="true">
+          <svg viewBox="0 0 64 64" fill="none">
+            <circle cx="32" cy="32" r="13" fill="currentColor" />
+            <g stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+              <path d="M32 6v7M32 51v7M6 32h7M51 32h7M13.6 13.6l5 5M45.4 45.4l5 5M50.4 13.6l-5 5M18.6 45.4l-5 5" />
+            </g>
+          </svg>
+        </div>
+        <div class="eyebrow centered">The golden gate · Chapter complete</div>
+        <h2 class="serif-title">Beyond the gate.</h2>
+        <p class="card-copy" id="winCopy">Evening opens into a wider sky. You carried the light through.</p>
+        <div class="win-stats">
+          <div><span>Distance</span><strong id="winDist">720 m</strong></div>
+          <div><span>Sun motes</span><strong id="winMotes">0 / 0</strong></div>
+          <div><span>Run time</span><strong id="winTime">0:00</strong></div>
+        </div>
+        <div class="best-line" id="winBest">New personal best</div>
+        <div class="card-actions">
+          <button id="againBtn" class="btn btn-primary" type="button">
+            <span>Run it again</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 12h14M13 6l6 6-6 6" />
+            </svg>
+          </button>
+          <button id="titleBtn" class="btn btn-ghost" type="button">Back to title</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="loading" role="status">
+      <div class="loading-inner">
+        <span class="loading-mark" aria-hidden="true">
+          <svg viewBox="0 0 44 44" fill="none">
+            <path d="M12.5 27.5h18.2a4.9 4.9 0 0 0 .7-9.75 7.8 7.8 0 0 0-14.95-1.9 5.9 5.9 0 0 0-3.95 11.65Z" fill="currentColor" />
+          </svg>
+        </span>
+        <span class="loading-title">Running Clouds</span>
+        <span class="loading-sub" id="loadingSub">Gathering the first clouds…</span>
+        <span class="loading-bar"><i></i></span>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

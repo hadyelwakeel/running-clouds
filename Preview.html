@@ -1,0 +1,31 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Running Clouds</title>
+<style>body{background:linear-gradient(#152034,#40536a);min-height:100vh;margin:0;text-align:center;color:white;font:18px system-ui}h1{margin:0;padding:4vh 0;color:#ffc584;font:italic 38px Georgia}button,select{padding:9px 15px;background:#fce1be;border:0;border-radius:22px;font:inherit;margin:4px;cursor:pointer}main{direction:ltr;display:flex;align-items:end;justify-content:center;height:min(58vh,55vw);margin:3vh auto}img{width:min(31vw,34vh);height:auto}#koala{width:min(25vw,28vh)}output{display:block;padding:10px}</style>
+<h1>Running Clouds</h1>
+<select id="action"><option value="jump">القفز</option><option value="collision">التصادم</option><option value="win">الفوز</option><option value="loss">الخسارة</option><option value="run">الجري</option></select>
+<main><img id="girl"><img id="bobo"><img id="koala"></main>
+<button id="prev">السابق</button><button id="toggle">إيقاف</button><button id="next">التالي</button>
+<output id="num"></output>
+<script>
+let n=0,playing=true,timer,cache=[]
+const $=s=>document.getElementById(s)
+function draw(){
+clearTimeout(timer)
+let a=$('action').value
+for(let c of ['girl','bobo','koala']){
+let k=c==='koala',el=$(c)
+el.hidden=k&&a==='run'
+if(el.hidden)continue
+el.src='frames/'+c+'/'+a+'/0'+(k?1+(n>>1):n+1)+'.png'
+el.style.transform='translateY(-'+(!k&&a==='jump'?[0,0,12,25,30,12,0,0][n]:0)+'%)'
+}
+$('num').textContent='فريم '+(n+1)+' من 8'
+$('toggle').textContent=playing?'إيقاف':'تشغيل'
+if(playing)timer=setTimeout(()=>step(1,true),a==='run'?85:n===7?650:a==='jump'?125:200)
+}
+function step(i,p=false){playing=p;n=(n+8+i)%8;draw()}
+$('prev').onclick=()=>step(-1)
+$('next').onclick=()=>step(1)
+$('toggle').onclick=()=>step(0,!playing)
+$('action').onchange=()=>{n=0;draw()}
+draw()
+</script></html>

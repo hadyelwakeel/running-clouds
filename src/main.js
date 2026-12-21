@@ -1,0 +1,1500 @@
+import * as THREE from 'three';
+import { createAtmosphere } from './atmosphere.js';
+import { createWorld, sampleGround, islandSurfaceY, GOAL_DISTANCE, GATE_Z } from './world.js';
+import { createHero, getHeroDefs } from './hero.js';
+import { createAudio } from './audio.js';
+import { clamp, damp, dampAngle, formatTime, moveToward, storageGet, storageSet } from './utils.js';
+
+// ——— Tunables ———
+const RUN_SPEED = 8.8;
+const GRAVITY = 28;
+const JUMP_SPEED = 11.4;
+const GROUND_ACCEL = 58;
+const AIR_ACCEL = 24;
+const FRICTION = 44;
+const EDGE_MARGIN = 0.42;
+const COLLECT_RADIUS = 1.5;
+const WISP_RADIUS = 1.25;
+const START_Z = 2.6;
+const STORAGE_BEST = 'rc_best_distance_v1';
+const STORAGE_BEST_MOTES = 'rc_best_motes_v1';
+const STORAGE_HERO = 'rc_hero_v1';
+
+// Per-map background music (swap this per map/theme).
+const MAP_MUSIC_SRC = '/audio/map1-funny.mp3';
+const MAP_MUSIC_VOLUME = 0.28;
+const MAP_AMBIENCE_SRC = '/audio/map1-birds.mp3';
+const MAP_AMBIENCE_VOLUME = 0.18;
+
+// Character SFX.
+const BOBO_LAUGH_SRC = '/audio/bobo-laugh.mp3';
+
+const $ = (id) => document.getElementById(id);
+
+function detectTouch() {
+  const coarse = window.matchMedia('(pointer: coarse)').matches;
+  const mobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  return coarse || (navigator.maxTouchPoints > 0 && mobileUA);
+}
+
+function boot() {
+  const loading = $('loading');
+  const loadingSub = $('loadingSub');
+
+  const touchDevice = detectTouch();
+  const mobileLike =
+    touchDevice &&
+    (window.matchMedia('(pointer: coarse)').matches ||
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+      Math.min(window.screen.width, window.screen.height) < 820);
+  const quality = mobileLike ? 'low' : 'high';
+
+  const audio = createAudio();
+  audio.setMusic(MAP_MUSIC_SRC, { volume: MAP_MUSIC_VOLUME, loop: true });
+  audio.setAmbienceTrack(MAP_AMBIENCE_SRC, { volume: MAP_AMBIENCE_VOLUME, loop: true });
+  document.body.classList.toggle('is-touch', touchDevice);
+  document.body.classList.toggle('is-muted', audio.isMuted());
+  document.body.classList.add('is-title');
+
+  // ————————————————————————————— Renderer —————————————————————————————
+  const app = $('app');
+  const renderer = new THREE.WebGLRenderer({
+    antialias: quality === 'high',
+    alpha: false,
+    stencil: false,
+    depth: true,
+    powerPreference: 'high-performance',
+  });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.7;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.domElement.setAttribute('aria-hidden', 'true');
+  app.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.12, 1400);
+  const atmosphere = createAtmosphere(scene, renderer, quality);
+  const world = createWorld(scene, quality);
+
+  const heroDefs = getHeroDefs();
+  const storedHero = storageGet(STORAGE_HERO, 'girl');
+  let selectedHero = heroDefs[storedHero] ? storedHero : 'girl';
+  const hero = createHero(selectedHero);
+  scene.add(hero.group);
+  // Preload the selected hero first, then the other in the background.
+  hero.preloadHero(selectedHero).catch(() => {});
+  setTimeout(() => {
+    Object.keys(heroDefs).forEach((id) => { if (id !== selectedHero) hero.preloadHero(id).catch(() => {}); });
+  }, 800);
+
+  // ————————————————————————————— UI refs —————————————————————————————
+  const ui = {
+    distNow: $('distNow'),
+    progressFill: $('progressFill'),
+    progressPip: $('progressPip'),
+    progress: document.querySelector('.progress'),
+    moteNow: $('moteNow'),
+    moteTotal: $('moteTotal'),
+    motesCard: document.querySelector('.motes-card'),
+    tutorial: $('tutorial'),
+    toast: $('toast'),
+    flash: $('flash'),
+    startScreen: $('screenStart'),
+    pauseScreen: $('screenPause'),
+    winScreen: $('screenWin'),
+    pauseBtn: $('pauseBtn'),
+    soundBtn: $('soundBtn'),
+    startBtn: $('startBtn'),
+    resumeBtn: $('resumeBtn'),
+    restartBtn: $('restartBtn'),
+    againBtn: $('againBtn'),
+    titleBtn: $('titleBtn'),
+    jumpBtn: $('jumpBtn'),
+    joystick: $('joystick'),
+    joystickBase: $('joystick-base'),
+    joystickStick: $('joystick-stick'),
+    bestStart: $('bestStart'),
+    startMotes: $('startMotes'),
+    pauseDist: $('pauseDist'),
+    pauseMotes: $('pauseMotes'),
+    pauseTime: $('pauseTime'),
+    winDist: $('winDist'),
+    winMotes: $('winMotes'),
+    winTime: $('winTime'),
+    winBest: $('winBest'),
+    winCopy: $('winCopy'),
+    heroCards: Array.from(document.querySelectorAll('.hero-card[data-hero]')),
+    homeBtn: homeBtn,
+    settingsBtn: settingsBtn,
+    settingsScreen: screenSettings,
+    settingsCloseBtn: settingsCloseBtn,
+    settingsHomeBtn: settingsHomeBtn,
+    settingsMuteBtn: settingsMuteBtn,
+    musicVolume: musicVolume,
+    ambienceVolume: ambienceVolume,
+  };
+
+  // ————————————————————————————— State —————————————————————————————
+  let state = 'title';
+  let elapsed = 0;
+  let runTime = 0;
+  let rawElapsedMs = 0;
+  let winRevealTimer = 0;
+  let motesCollected = 0;
+  let maxDistance = 0;
+  let streak = 0;
+  let streakTimer = 0;
+  let invulnerable = 0;
+  let shake = 0;
+  let tutorialTimer = 0;
+  let toastTimer = 0;
+  let hasSeenWispMessage = false;
+  let hasShownOpeningToast = false;
+  let gateWarned = false;
+  let midLaughPlayed = false;
+  let jumpBuffer = 0;
+  let coyote = 0;
+  let touchJumpHeld = false;
+  let landRecover = 0;
+  let firstFrameRendered = false;
+  let lastFps = 60;
+
+  const pressed = new Set();
+  const joystick = { x: 0, y: 0, pointerId: null };
+
+  const player = {
+    pos: new THREE.Vector3(),
+    vel: new THREE.Vector3(),
+    grounded: true,
+    heading: 0,
+    headingTarget: 0,
+    island: null,
+    speed: 0,
+    landImpact: 0,
+  };
+
+  const checkpoint = { islandIndex: 0, x: 0, y: 0, z: START_Z };
+  const startIsland = world.islands[0];
+
+  const cam = {
+    yaw: 0.36,
+    targetYaw: 0.36,
+    pitch: 0.22,
+    targetPitch: 0.22,
+    dist: 8.4,
+    focus: new THREE.Vector3(0, 1.25, START_Z),
+    lastLookTime: -99,
+  };
+
+  ui.moteTotal.textContent = `/ ${world.totalMotes}`;
+  if (ui.startMotes) ui.startMotes.innerHTML = `<b>${world.totalMotes}</b> sun motes`;
+  refreshBestBadge();
+  ui.soundBtn.setAttribute('aria-label', audio.isMuted() ? 'Unmute sound' : 'Mute sound');
+
+  function syncHeroCards() {
+    ui.heroCards.forEach((card) => {
+      const id = card.dataset.hero;
+      const on = id === selectedHero;
+      card.classList.toggle('selected', on);
+      card.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  function selectHero(id, opts = {}) {
+    if (!heroDefs[id]) return;
+    selectedHero = id;
+    storageSet(STORAGE_HERO, id);
+    syncHeroCards();
+    hero.setHero(id);
+    hero.preloadHero(id).then(() => {
+      if (selectedHero === id) hero.play(hero.mode || 'idle', { force: true, restart: true });
+    }).catch(() => {});
+    if (opts.announce) {
+      const def = heroDefs[id];
+      showToast(`${def.name} is ready to run`, 'gold', 1400);
+    }
+  }
+
+  ui.heroCards.forEach((card) => {
+    card.addEventListener('click', (e) => {
+      e.preventDefault();
+      const id = card.dataset.hero;
+      if (!id) return;
+      if (id !== selectedHero) audio.click();
+      selectHero(id);
+    });
+  });
+
+  syncHeroCards();
+  selectHero(selectedHero);
+
+  // ————————————————————————————— Sizing / quality —————————————————————————————
+  let dprScale = 1;
+  const baseDprCap = quality === 'low' ? 1.3 : 2.0;
+  const minDprScale = quality === 'low' ? 0.72 : 0.6;
+
+  function effectiveDpr() {
+    const native = Math.min(window.devicePixelRatio || 1, baseDprCap);
+    return Math.max(0.8, native * dprScale);
+  }
+
+  function resize() {
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    const aspect = w / h;
+    camera.aspect = aspect;
+    camera.fov = aspect < 0.72 ? 62 : aspect < 1.0 ? 58 : aspect < 1.35 ? 54 : 51;
+    camera.updateProjectionMatrix();
+    renderer.setPixelRatio(effectiveDpr());
+    renderer.setSize(w, h, false);
+  }
+  window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', () => setTimeout(resize, 180));
+  resize();
+
+  // ————————————————————————————— Screens & overlays —————————————————————————————
+  function setScreen(el, visible) {
+    el.classList.toggle('hidden', !visible);
+    el.setAttribute('aria-hidden', visible ? 'false' : 'true');
+  }
+
+  function setBodyState(next) {
+    state = next;
+    document.body.classList.remove('is-title', 'is-playing', 'is-paused', 'is-won');
+    document.body.classList.add(`is-${next}`);
+    ui.pauseBtn.classList.toggle('hidden', next === 'title' || next === 'won');
+    ui.homeBtn.classList.toggle('hidden', next === 'title');
+  }
+
+  function showToast(text, tone = '', duration = 2400) {
+    ui.toast.textContent = text;
+    ui.toast.className = `toast show${tone ? ` ${tone}` : ''}`;
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      ui.toast.classList.remove('show');
+    }, duration);
+  }
+
+  function flashScreen(background, opacity = 0.55, duration = 420) {
+    ui.flash.style.background = background;
+    if (typeof ui.flash.animate === 'function') {
+      ui.flash.getAnimations().forEach((a) => a.cancel());
+      ui.flash.animate([{ opacity }, { opacity: 0 }], { duration, easing: 'ease-out' });
+    }
+  }
+
+  function popMoteCard() {
+    ui.motesCard.classList.remove('pop');
+    // Force reflow so the animation can restart immediately.
+    void ui.motesCard.offsetWidth;
+    ui.motesCard.classList.add('pop');
+  }
+
+  function refreshBestBadge() {
+    const bestD = parseInt(storageGet(STORAGE_BEST, '0'), 10) || 0;
+    const bestM = parseInt(storageGet(STORAGE_BEST_MOTES, '0'), 10) || 0;
+    if (bestD <= 0 && bestM <= 0) {
+      ui.bestStart.textContent = 'No runs yet';
+    } else {
+      ui.bestStart.textContent = `${Math.round(bestD)} m · ${bestM} motes`;
+    }
+  }
+
+  // ————————————————————————————— HUD —————————————————————————————
+  let shownDistance = -1;
+  let shownMotes = -1;
+  let shownProgress = -1;
+
+  function updateHud(force = false) {
+    const progress = clamp(maxDistance / GOAL_DISTANCE, 0, 1);
+    const displayDist = Math.floor(maxDistance + 0.0001);
+    if (force || displayDist !== shownDistance) {
+      shownDistance = displayDist;
+      ui.distNow.textContent = String(Math.min(GOAL_DISTANCE, displayDist));
+      ui.progress.setAttribute('aria-valuenow', String(Math.min(GOAL_DISTANCE, displayDist)));
+    }
+    if (force || Math.abs(progress - shownProgress) > 0.0008 || progress >= 1) {
+      shownProgress = progress;
+      ui.progressFill.style.transform = `scaleX(${progress.toFixed(4)})`;
+      ui.progressPip.style.left = `${(progress * 100).toFixed(2)}%`;
+    }
+    if (force || motesCollected !== shownMotes) {
+      shownMotes = motesCollected;
+      ui.moteNow.textContent = String(motesCollected);
+    }
+  }
+
+  function clearTransientUi() {
+    window.clearTimeout(toastTimer);
+    window.clearTimeout(tutorialTimer);
+    ui.toast.classList.remove('show');
+    ui.tutorial.classList.remove('dim');
+  }
+
+  // ————————————————————————————— Run lifecycle —————————————————————————————
+  function resetPlayerToStart() {
+    const y = islandSurfaceY(startIsland, 0, START_Z);
+    player.pos.set(startIsland.cx, y, startIsland.cz + START_Z);
+    player.vel.set(0, 0, 0);
+    player.grounded = true;
+    player.heading = 0;
+    player.headingTarget = 0;
+    player.island = startIsland;
+    player.speed = 0;
+    player.landImpact = 0;
+
+    const cpZ = startIsland.radius * 0.66;
+    checkpoint.islandIndex = 0;
+    checkpoint.x = startIsland.cx;
+    checkpoint.z = startIsland.cz + cpZ;
+    checkpoint.y = islandSurfaceY(startIsland, 0, cpZ);
+
+    hero.group.position.copy(player.pos);
+    hero.group.rotation.y = 0;
+    hero.setVisible(true);
+    hero.reset();
+    hero.play('idle', { force: true });
+  }
+
+  function resetRunState() {
+    world.resetMotes();
+    world.resetHazards();
+    motesCollected = 0;
+    maxDistance = 0;
+    streak = 0;
+    streakTimer = 0;
+    runTime = 0;
+    invulnerable = 1.0;
+    shake = 0;
+    jumpBuffer = 0;
+    coyote = 0;
+    hasSeenWispMessage = false;
+    hasShownOpeningToast = false;
+    gateWarned = false;
+    midLaughPlayed = false;
+    touchJumpHeld = false;
+    joystick.x = joystick.y = 0;
+    joystick.pointerId = null;
+    ui.joystickStick.style.transform = '';
+    ui.jumpBtn.classList.remove('pressed');
+    pressed.clear();
+    clearTransientUi();
+    resetPlayerToStart();
+    shownDistance = -1;
+    shownMotes = -1;
+    shownProgress = -1;
+    updateHud(true);
+
+    cam.lastLookTime = -99;
+    cam.pitch = 0.22;
+    cam.targetPitch = 0.24;
+    cam.yaw = 0.32;
+    cam.targetYaw = 0;
+  }
+
+  function startRun() {
+    audio.ensure();
+    setScreen(ui.settingsScreen, false);
+    audio.setPaused(false);
+    clearTransientUi();
+    resetRunState();
+    winRevealTimer = 0;
+    setScreen(ui.startScreen, false);
+    setScreen(ui.pauseScreen, false);
+    setScreen(ui.winScreen, false);
+    setBodyState('playing');
+    audio.startRun();
+    window.clearTimeout(tutorialTimer);
+    tutorialTimer = window.setTimeout(
+      () => {
+        if (state === 'playing') ui.tutorial.classList.add('dim');
+      },
+      touchDevice || document.body.classList.contains('is-touch') ? 8000 : 9500,
+    );
+    window.clearTimeout(toastTimer);
+  }
+
+  function pauseRun() {
+    if (state !== 'playing') return;
+    setBodyState('paused');
+    pressed.clear();
+    joystick.x = joystick.y = 0;
+    joystick.pointerId = null;
+    ui.joystickStick.style.transform = '';
+    touchJumpHeld = false;
+    ui.jumpBtn.classList.remove('pressed');
+    ui.pauseDist.textContent = `${Math.floor(maxDistance)} m`;
+    ui.pauseMotes.textContent = `${motesCollected} / ${world.totalMotes}`;
+    ui.pauseTime.textContent = formatTime(runTime);
+    setScreen(ui.pauseScreen, true);
+    audio.setPaused(true);
+    audio.click();
+  }
+
+  function resumeRun() {
+    if (state !== 'paused') return;
+    setScreen(ui.pauseScreen, false);
+    setBodyState('playing');
+    cam.lastLookTime = elapsed;
+    audio.setPaused(false);
+    audio.click();
+  }
+
+  function goTitle() {
+    clearTransientUi();
+    setScreen(ui.settingsScreen, false);
+    audio.setPaused(false);
+    audio.stopMusic();
+    audio.stopAmbienceTrack();
+    resetRunState();
+    winRevealTimer = 0;
+    setScreen(ui.pauseScreen, false);
+    setScreen(ui.winScreen, false);
+    setScreen(ui.startScreen, true);
+    setBodyState('title');
+    ui.tutorial.classList.remove('dim');
+    refreshBestBadge();
+    cam.yaw = 0.36;
+    cam.targetYaw = 0.36;
+    cam.pitch = 0.21;
+    cam.targetPitch = 0.21;
+    cam.focus.set(player.pos.x, player.pos.y + 1.25, player.pos.z);
+  }
+
+  function triggerWin() {
+    if (state !== 'playing') return;
+    maxDistance = GOAL_DISTANCE;
+    const g = sampleGround(world.islands, player.pos.x, player.pos.z, 0.28);
+    if (g) {
+      player.pos.y = g.y;
+      player.grounded = true;
+    }
+    player.vel.set(0, 0, 0);
+    player.speed = 0;
+    player.heading = 0;
+    hero.group.rotation.y = 0;
+    invulnerable = 999;
+    ui.tutorial.classList.add('dim');
+    window.clearTimeout(toastTimer);
+    ui.toast.classList.remove('show');
+    updateHud();
+    setBodyState('won');
+    setScreen(ui.pauseScreen, false);
+    winRevealTimer = 0.6;
+    cam.targetPitch = 0.24;
+    cam.dist = 9.2;
+    audio.setPaused(false);
+    audio.pauseMusic();
+    audio.pauseAmbienceTrack();
+    audio.win();
+    if (selectedHero === 'bobo') {
+      audio.playSfx(BOBO_LAUGH_SRC, { volume: 0.6 });
+    } else {
+      audio.victoryLaugh(selectedHero);
+    }
+    world.burst(world.gateCenter, '#ffd78c', '#fff7e6', 46, 6.2);
+    world.burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.4, player.pos.z), '#ffcf8a', '#ffe9c6', 24, 3.6);
+    shake = 0.18;
+    hero.play('win', { force: true });
+  }
+
+  function showWinScreen() {
+    const prevBestD = parseInt(storageGet(STORAGE_BEST, '0'), 10) || 0;
+    const prevBestM = parseInt(storageGet(STORAGE_BEST_MOTES, '0'), 10) || 0;
+    const distanceScore = Math.min(GOAL_DISTANCE, Math.round(maxDistance));
+    const newDistanceBest = distanceScore > prevBestD;
+    const newMotesBest = motesCollected > prevBestM;
+    storageSet(STORAGE_BEST, Math.max(prevBestD, distanceScore));
+    storageSet(STORAGE_BEST_MOTES, Math.max(prevBestM, motesCollected));
+    refreshBestBadge();
+
+    ui.winDist.textContent = `${distanceScore} m`;
+    ui.winMotes.textContent = `${motesCollected} / ${world.totalMotes}`;
+    ui.winTime.textContent = formatTime(runTime);
+    const ratio = world.totalMotes > 0 ? motesCollected / world.totalMotes : 0;
+    if (ratio >= 0.9) {
+      ui.winCopy.textContent = 'Every mote of evening light followed you home. The sky feels a little brighter now.';
+    } else if (ratio >= 0.55) {
+      ui.winCopy.textContent = 'Evening opens into a wider sky. You carried most of the lost light safely through the gate.';
+    } else {
+      ui.winCopy.textContent = 'Evening opens into a wider sky. There are still sun motes adrift — come back and gather a few more.';
+    }
+    if (newDistanceBest || newMotesBest) {
+      ui.winBest.classList.remove('neutral');
+      const parts = [];
+      if (newDistanceBest) parts.push(`New best distance · ${distanceScore} m`);
+      if (newMotesBest) parts.push(`${motesCollected} motes`);
+      ui.winBest.textContent = parts.join('  ·  ');
+    } else {
+      ui.winBest.classList.add('neutral');
+      ui.winBest.textContent = `Personal best · ${Math.round(prevBestD)} m · ${prevBestM} motes`;
+    }
+    setScreen(ui.winScreen, true);
+  }
+
+  // ————————————————————————————— Input —————————————————————————————
+  const MOVE_KEYS = new Set([
+    'KeyW',
+    'KeyA',
+    'KeyS',
+    'KeyD',
+    'ArrowUp',
+    'ArrowDown',
+    'ArrowLeft',
+    'ArrowRight',
+  ]);
+
+  window.addEventListener('keydown', (e) => {
+    if (MOVE_KEYS.has(e.code) || e.code === 'Space') e.preventDefault();
+    if (e.repeat) return;
+
+    if (e.code === 'Escape' || e.code === 'KeyP') {
+      if (state === 'playing') pauseRun();
+      else if (state === 'paused') resumeRun();
+      return;
+    }
+
+    if (e.code === 'Enter') {
+      if (state === 'title') startRun();
+      else if (state === 'paused') resumeRun();
+      else if (state === 'won') startRun();
+      return;
+    }
+
+    if (e.code === 'KeyR' && (state === 'paused' || state === 'won')) {
+      startRun();
+      return;
+    }
+
+    if (e.code === 'Space') {
+      if (state === 'title') {
+        startRun();
+        return;
+      }
+      if (state === 'won' && winRevealTimer <= 0) {
+        startRun();
+        return;
+      }
+      if (state === 'playing') {
+        pressed.add('Space');
+        jumpBuffer = 0.16;
+      }
+      return;
+    }
+
+    if (MOVE_KEYS.has(e.code)) {
+      pressed.add(e.code);
+      if (state === 'won' && winRevealTimer <= 0) {
+        // ignored — wait for the overlay button
+      }
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'Space') {
+      pressed.delete('Space');
+      e.preventDefault();
+    }
+    if (MOVE_KEYS.has(e.code)) pressed.delete(e.code);
+  });
+
+  function clearInputs() {
+    pressed.clear();
+    joystick.x = joystick.y = 0;
+    joystick.pointerId = null;
+    ui.joystickStick.style.transform = '';
+    touchJumpHeld = false;
+    ui.jumpBtn.classList.remove('pressed');
+  }
+
+  window.addEventListener('blur', clearInputs);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      clearInputs();
+      if (state === 'playing') pauseRun();
+    }
+  });
+
+  // Pointer look on the 3D canvas
+  const canvas = renderer.domElement;
+  let lookPointerId = null;
+  let lookLastX = 0;
+  let lookLastY = 0;
+
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('pointerdown', (e) => {
+    if (state !== 'playing' && state !== 'paused') return;
+    if (state === 'playing' && lookPointerId !== null) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    lookPointerId = e.pointerId;
+    lookLastX = e.clientX;
+    lookLastY = e.clientY;
+    document.body.classList.add('is-looking');
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    e.preventDefault();
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== lookPointerId || state !== 'playing') return;
+    const dx = e.clientX - lookLastX;
+    const dy = e.clientY - lookLastY;
+    lookLastX = e.clientX;
+    lookLastY = e.clientY;
+    const sensitivity = e.pointerType === 'touch' ? 0.0052 : 0.0039;
+    cam.targetYaw -= dx * sensitivity;
+    cam.targetPitch = clamp(cam.targetPitch + dy * sensitivity * 0.72, 0.04, 0.95);
+    cam.lastLookTime = elapsed;
+  });
+
+  function endLook(e) {
+    if (e.pointerId !== lookPointerId) return;
+    lookPointerId = null;
+    document.body.classList.remove('is-looking');
+  }
+  canvas.addEventListener('pointerup', endLook);
+  canvas.addEventListener('pointercancel', endLook);
+  canvas.addEventListener('lostpointercapture', endLook);
+
+  // Joystick
+  function updateJoystick(e) {
+    const rect = ui.joystickBase.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = e.clientX - cx;
+    let dy = e.clientY - cy;
+    const maxTravel = rect.width * 0.285;
+    const len = Math.hypot(dx, dy);
+    if (len > maxTravel) {
+      dx = (dx / len) * maxTravel;
+      dy = (dy / len) * maxTravel;
+    }
+    ui.joystickStick.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+    const nx = dx / maxTravel;
+    const ny = dy / maxTravel;
+    const mag = clamp(Math.hypot(nx, ny), 0, 1);
+    const dead = 0.1;
+    if (mag < dead) {
+      joystick.x = 0;
+      joystick.y = 0;
+    } else {
+      const scaled = (mag - dead) / (1 - dead);
+      joystick.x = (nx / mag) * scaled;
+      joystick.y = (-ny / mag) * scaled;
+    }
+  }
+
+  function releaseJoystick(e) {
+    if (joystick.pointerId !== e.pointerId) return;
+    joystick.pointerId = null;
+    joystick.x = 0;
+    joystick.y = 0;
+    ui.joystickStick.style.transform = '';
+  }
+
+  ui.joystickBase.addEventListener('pointerdown', (e) => {
+    if (state !== 'playing') return;
+    if (joystick.pointerId !== null) return;
+    joystick.pointerId = e.pointerId;
+    try {
+      ui.joystickBase.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    updateJoystick(e);
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  ui.joystickBase.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== joystick.pointerId) return;
+    updateJoystick(e);
+    e.preventDefault();
+  });
+  ui.joystickBase.addEventListener('pointerup', releaseJoystick);
+  ui.joystickBase.addEventListener('pointercancel', releaseJoystick);
+  ui.joystickBase.addEventListener('lostpointercapture', releaseJoystick);
+
+  // Jump button
+  function pressJump(e) {
+    if (state !== 'playing') return;
+    touchJumpHeld = true;
+    jumpBuffer = 0.16;
+    ui.jumpBtn.classList.add('pressed');
+    try {
+      ui.jumpBtn.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    e.preventDefault();
+  }
+  function releaseJump() {
+    touchJumpHeld = false;
+    ui.jumpBtn.classList.remove('pressed');
+  }
+  ui.jumpBtn.addEventListener('pointerdown', pressJump);
+  ui.jumpBtn.addEventListener('pointerup', releaseJump);
+  ui.jumpBtn.addEventListener('pointercancel', releaseJump);
+  ui.jumpBtn.addEventListener('lostpointercapture', releaseJump);
+
+  // Upgrade to touch controls if any touch is detected on a hybrid device.
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.pointerType === 'touch' && !document.body.classList.contains('is-touch')) {
+        document.body.classList.add('is-touch');
+      }
+    },
+    { capture: true, passive: true },
+  );
+
+  // Buttons
+  ui.startBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    audio.click();
+    startRun();
+  });
+  ui.resumeBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    resumeRun();
+  });
+  ui.restartBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    audio.click();
+    startRun();
+  });
+  ui.againBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    audio.click();
+    startRun();
+  });
+  ui.titleBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    audio.click();
+    goTitle();
+  });
+  ui.pauseBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    if (state === 'playing') pauseRun();
+  });
+  function syncSettingsUi() {
+    if (ui.settingsMuteBtn) {
+      const muted = audio.isMuted();
+      ui.settingsMuteBtn.textContent = muted ? 'Off' : 'On';
+      ui.settingsMuteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+      ui.settingsMuteBtn.classList.toggle('off', muted);
+    }
+    if (ui.musicVolume) ui.musicVolume.value = String(Math.round(MAP_MUSIC_VOLUME * 100));
+    if (ui.ambienceVolume) ui.ambienceVolume.value = String(Math.round(MAP_AMBIENCE_VOLUME * 100));
+  }
+
+  let settingsPrevState = null;
+  function openSettings() {
+    audio.ensure();
+    settingsPrevState = state;
+    syncSettingsUi();
+    setScreen(ui.settingsScreen, true);
+    if (state === 'playing') {
+      // pause without showing pause screen
+      setBodyState('paused');
+      pressed.clear();
+      joystick.x = joystick.y = 0; joystick.pointerId = null;
+      ui.joystickStick.style.transform = '';
+      touchJumpHeld = false; ui.jumpBtn.classList.remove('pressed');
+      audio.setPaused(true);
+    }
+  }
+
+  function closeSettings() {
+    setScreen(ui.settingsScreen, false);
+    // keep paused if we paused from gameplay; user can resume from pause screen or press resume
+    // but we didn't show pause screen. So resume directly.
+    if (settingsPrevState === 'playing' && state === 'paused') {
+      setBodyState('playing');
+      cam.lastLookTime = elapsed;
+      audio.setPaused(false);
+    }
+    settingsPrevState = null;
+  }
+
+  ui.soundBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    const muted = audio.toggleMuted();
+    document.body.classList.toggle('is-muted', muted);
+    ui.soundBtn.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
+    syncSettingsUi();
+    if (!muted) {
+      audio.ensure();
+      if (state === 'playing') {
+        audio.playMusic();
+        audio.playAmbienceTrack();
+      } else {
+        audio.click();
+      }
+    }
+  });
+
+  ui.homeBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    audio.click();
+    settingsPrevState = null;
+    setScreen(ui.settingsScreen, false);
+    goTitle();
+  });
+
+  ui.settingsBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    audio.click();
+    if (ui.settingsScreen.classList.contains('hidden')) openSettings();
+    else closeSettings();
+  });
+
+  ui.settingsCloseBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    audio.click();
+    closeSettings();
+  });
+
+  ui.settingsHomeBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    audio.click();
+    settingsPrevState = null;
+    setScreen(ui.settingsScreen, false);
+    goTitle();
+  });
+
+  ui.settingsMuteBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    const muted = audio.toggleMuted();
+    document.body.classList.toggle('is-muted', muted);
+    ui.soundBtn.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
+    syncSettingsUi();
+    if (!muted) {
+      audio.ensure();
+      if (state === 'playing') { audio.playMusic(); audio.playAmbienceTrack(); }
+    }
+  });
+
+  ui.musicVolume.addEventListener('input', (e) => {
+    const v = Math.max(0, Math.min(100, Number(e.target.value))) / 100;
+    audio.setMusic(MAP_MUSIC_SRC, { volume: v, loop: true });
+    if (state === 'playing' && !audio.isMuted()) audio.playMusic();
+  });
+
+  ui.ambienceVolume.addEventListener('input', (e) => {
+    const v = Math.max(0, Math.min(100, Number(e.target.value))) / 100;
+    audio.setAmbienceTrack(MAP_AMBIENCE_SRC, { volume: v, loop: true });
+    if (state === 'playing' && !audio.isMuted()) audio.playAmbienceTrack();
+  });
+
+  // ————————————————————————————— Simulation —————————————————————————————
+  function readInput() {
+    let ix = 0;
+    let iy = 0;
+    if (pressed.has('KeyD') || pressed.has('ArrowRight')) ix += 1;
+    if (pressed.has('KeyA') || pressed.has('ArrowLeft')) ix -= 1;
+    if (pressed.has('KeyW') || pressed.has('ArrowUp')) iy += 1;
+    if (pressed.has('KeyS') || pressed.has('ArrowDown')) iy -= 1;
+    ix += joystick.x;
+    iy += joystick.y;
+    const len = Math.hypot(ix, iy);
+    if (len > 1) {
+      ix /= len;
+      iy /= len;
+    }
+    return { x: ix, y: iy, mag: Math.min(1, len) };
+  }
+
+  function startJump() {
+    player.vel.y = JUMP_SPEED;
+    player.grounded = false;
+    player.island = null;
+    coyote = 0;
+    jumpBuffer = 0;
+    hero.play('jump', { force: true, restart: true });
+    audio.jump();
+    world.burst(new THREE.Vector3(player.pos.x, player.pos.y + 0.1, player.pos.z), '#fff2df', '#d8e8ff', 6, 1.2);
+  }
+
+  function doRespawn() {
+    const p = checkpoint;
+    player.pos.set(p.x, p.y, p.z);
+    player.vel.set(0, 0, 0);
+    player.grounded = true;
+    player.island = world.islands[p.islandIndex];
+    player.heading = 0;
+    player.headingTarget = 0;
+    player.speed = 0;
+    invulnerable = 1.9;
+    streak = 0;
+    streakTimer = 0;
+    jumpBuffer = 0;
+    coyote = 0;
+    shake = 0.12;
+
+    cam.yaw = 0;
+    cam.targetYaw = 0;
+    cam.pitch = 0.24;
+    cam.targetPitch = 0.24;
+    cam.focus.set(player.pos.x, player.pos.y + 1.25, player.pos.z);
+    cam.lastLookTime = elapsed;
+
+    hero.setVisible(true);
+    hero.reset();
+    hero.play('idle', { force: true });
+    hero.group.position.copy(player.pos);
+    hero.group.rotation.y = 0;
+
+    const flash = 'radial-gradient(circle at 50% 55%, rgba(234,245,255,0.95), rgba(170,206,255,0.4))';
+    flashScreen(flash, 0.6, 520);
+    audio.respawn();
+    audio.fallCry(selectedHero);
+    showToast('The wind lifts you back to solid cloud', '', 2100);
+  }
+
+  function simulate(dt) {
+    invulnerable = Math.max(0, invulnerable - dt);
+    streakTimer -= dt;
+    if (streakTimer <= 0) streak = 0;
+    jumpBuffer = Math.max(0, jumpBuffer - dt);
+    coyote = Math.max(0, coyote - dt);
+
+    const input = readInput();
+    const cy = cam.yaw;
+    const fx = -Math.sin(cy);
+    const fz = -Math.cos(cy);
+    const rx = Math.cos(cy);
+    const rz = -Math.sin(cy);
+    const wishX = rx * input.x + fx * input.y;
+    const wishZ = rz * input.x + fz * input.y;
+
+    // ——— Horizontal acceleration ———
+    const grounded = player.grounded;
+    if (input.mag > 0.06) {
+      const accel = grounded ? GROUND_ACCEL : AIR_ACCEL;
+      player.vel.x = moveToward(player.vel.x, wishX * RUN_SPEED, accel * dt);
+      player.vel.z = moveToward(player.vel.z, wishZ * RUN_SPEED, accel * dt);
+      player.headingTarget = Math.atan2(-wishX, -wishZ);
+    } else if (grounded) {
+      player.vel.x = moveToward(player.vel.x, 0, FRICTION * dt);
+      player.vel.z = moveToward(player.vel.z, 0, FRICTION * dt);
+    }
+    const hSpeed = Math.hypot(player.vel.x, player.vel.z);
+    player.speed = hSpeed;
+
+    // ——— Jump ———
+    const jumpHeld = pressed.has('Space') || touchJumpHeld;
+    if (jumpBuffer > 0 && (player.grounded || coyote > 0)) {
+      startJump();
+    }
+
+    // ——— Grounded movement ———
+    if (player.grounded) {
+      const nx = player.pos.x + player.vel.x * dt;
+      const nz = player.pos.z + player.vel.z * dt;
+      const ground = sampleGround(world.islands, nx, nz, EDGE_MARGIN);
+      if (ground) {
+        const stepUp = ground.y - player.pos.y;
+        if (stepUp > 0.68) {
+          // A cliff wall: stop instead of teleporting up it.
+          player.vel.x *= 0.3;
+          player.vel.z *= 0.3;
+        } else {
+          player.pos.x = nx;
+          player.pos.z = nz;
+          player.pos.y = ground.y;
+          player.island = ground.island;
+        }
+      } else {
+        // Walked past the edge — fall, but keep a short coyote window.
+        player.pos.x = nx;
+        player.pos.z = nz;
+        player.grounded = false;
+        player.island = null;
+        coyote = 0.13;
+      }
+    }
+
+    // ——— Airborne movement ———
+    if (!player.grounded) {
+      let gravityMul = 1;
+      if (!jumpHeld && player.vel.y > 5.0) gravityMul = 1.75;
+      player.vel.y -= GRAVITY * gravityMul * dt;
+      if (player.vel.y < -32) player.vel.y = -32;
+
+      const prevY = player.pos.y;
+      player.pos.x += player.vel.x * dt;
+      player.pos.z += player.vel.z * dt;
+      player.pos.y += player.vel.y * dt;
+
+      if (player.vel.y <= 0 && player.pos.y < 6) {
+        const ground = sampleGround(world.islands, player.pos.x, player.pos.z, EDGE_MARGIN);
+        if (ground && prevY >= ground.y - 0.06 && player.pos.y <= ground.y) {
+          const impact = -player.vel.y;
+          player.pos.y = ground.y;
+          player.vel.y = 0;
+          player.grounded = true;
+          player.island = ground.island;
+          player.landImpact = impact;
+          // Landed: keep jump mode; hero.update() shows recovery poses 6-7.
+          landRecover = 0.22;
+          if (impact > 6.5) {
+            world.burst(new THREE.Vector3(player.pos.x, player.pos.y + 0.06, player.pos.z), '#fff3e0', '#dbe9ff', 8, 1.4);
+            if (impact > 14) shake = Math.max(shake, 0.1);
+          }
+          jumpBuffer = 0;
+          coyote = 0;
+        }
+      }
+    }
+
+    // ——— Rotation ———
+    const turnRate = player.grounded ? 14 : 8;
+    player.heading = dampAngle(player.heading, player.headingTarget, turnRate, dt);
+    hero.group.rotation.y = player.heading;
+    hero.group.position.copy(player.pos);
+
+    // ——— Checkpoint ———
+    if (player.grounded && player.island && player.island.index > checkpoint.islandIndex) {
+      const isl = player.island;
+      const cpRho = 0.64;
+      const sz = isl.cz + isl.radius * cpRho * 0.96;
+      checkpoint.islandIndex = isl.index;
+      checkpoint.x = isl.cx;
+      checkpoint.z = sz;
+      checkpoint.y = islandSurfaceY(isl, 0, sz - isl.cz);
+    }
+
+    // ——— Collectibles ———
+    const pcx = player.pos.x;
+    const pcy = player.pos.y + 0.95;
+    const pcz = player.pos.z;
+    const collectR2 = COLLECT_RADIUS * COLLECT_RADIUS;
+    for (let i = 0; i < world.motes.length; i++) {
+      const m = world.motes[i];
+      if (m.collected) continue;
+      if (Math.abs(m.z - pcz) > 2.4) continue;
+      const dx = m.x - pcx;
+      const dy = m.baseY - pcy;
+      const dz = m.z - pcz;
+      if (dx * dx + dy * dy + dz * dz <= collectR2) {
+        if (world.collectMote(i)) {
+          if (streakTimer <= 0) streak = 0;
+          streak += 1;
+          streakTimer = 2.8;
+          motesCollected += 1;
+          audio.collect(streak - 1);
+          popMoteCard();
+          updateHud();
+          if (motesCollected === world.totalMotes) {
+            showToast('Every sun mote gathered — the sky is yours', 'gold', 3000);
+          }
+        }
+      }
+    }
+
+    // ——— Storm wisps ———
+    if (invulnerable <= 0) {
+      const center = new THREE.Vector3(pcx, pcy, pcz);
+      for (let i = 0; i < world.hazards.length; i++) {
+        const h = world.hazards[i];
+        if (Math.abs(h.current.z - pcz) > 3) continue;
+        const dx = h.current.x - pcx;
+        const dy = h.current.y - pcy;
+        const dz = h.current.z - pcz;
+        if (dx * dx + dy * dy + dz * dz <= WISP_RADIUS * WISP_RADIUS) {
+          let nx = pcx - h.current.x;
+          let nz = pcz - h.current.z;
+          const len = Math.hypot(nx, nz) || 1;
+          nx /= len;
+          nz /= len;
+          player.vel.x = nx * 7.4 + player.vel.x * 0.15;
+          player.vel.z = nz * 7.4 + player.vel.z * 0.15;
+          player.vel.y = 6.6;
+          player.grounded = false;
+          player.island = null;
+          coyote = 0;
+          jumpBuffer = 0;
+          invulnerable = 1.7;
+          shake = 0.36;
+          streak = 0;
+          streakTimer = 0;
+          const lost = Math.min(2, motesCollected);
+          if (lost > 0) {
+            motesCollected -= lost;
+            updateHud();
+            showToast(`A storm wisp brushes past  ·  −${lost} sun mote${lost > 1 ? 's' : ''}`, 'bad', 2300);
+          } else {
+            showToast('A storm wisp brushes past — shake it off', 'bad', 2100);
+          }
+          world.burst(center, '#b487ff', '#ff8ee1', 22, 4.4);
+          flashScreen('radial-gradient(circle at 50% 55%, rgba(233,176,255,0.65), rgba(120,73,206,0.25))', 0.58, 460);
+          audio.hit();
+          hero.play('collision', { force: true, onEnd: () => { hero.play('idle', { force: true }); } });
+          break;
+        }
+      }
+    }
+
+    // ——— Fall recovery ———
+    if (player.pos.y < checkpoint.y - 13 || player.pos.y < -18) {
+      doRespawn();
+    }
+
+    // ——— Progress ———
+    const dist = clamp(-player.pos.z, 0, GOAL_DISTANCE);
+    if (dist > maxDistance) maxDistance = dist;
+
+    if (!midLaughPlayed && maxDistance >= GOAL_DISTANCE * 0.5) {
+      midLaughPlayed = true;
+      if (selectedHero === 'bobo') {
+        audio.playSfx(BOBO_LAUGH_SRC, { volume: 0.55 });
+        showToast('Bobo laughs it off! Keep going!', 'gold', 1600);
+      }
+    }
+
+    if (!hasShownOpeningToast && runTime > 0.75) {
+      hasShownOpeningToast = true;
+      showToast('Follow the sun motes to the golden gate', 'gold', 2600);
+    }
+    if (!hasSeenWispMessage && player.pos.z < world.islands[7].cz + 7.5) {
+      hasSeenWispMessage = true;
+      showToast('Storm wisps ahead — weave around them', '', 2500);
+    }
+    if (!gateWarned && player.pos.z < GATE_Z + 62) {
+      gateWarned = true;
+      showToast('The golden gate is close', 'gold', 2500);
+    }
+
+    // ——— Gate ———
+    if (player.pos.z <= GATE_Z) triggerWin();
+  }
+
+  // ————————————————————————————— Cameras —————————————————————————————
+  const _camLook = new THREE.Vector3();
+  const _camDesired = new THREE.Vector3();
+
+  function computeFollowCamera(dt, titleMode, celebrateMode) {
+    const portrait = camera.aspect < 0.85;
+    const aspect = camera.aspect;
+
+    if (titleMode) {
+      cam.targetYaw = 0.36 + Math.sin(elapsed * 0.13) * 0.24;
+      cam.targetPitch = 0.21 + Math.sin(elapsed * 0.1) * 0.028;
+    } else if (celebrateMode) {
+      cam.targetYaw += dt * 0.16;
+      cam.targetPitch = 0.23;
+    }
+
+    cam.yaw = dampAngle(cam.yaw, cam.targetYaw, titleMode ? 1.6 : 11, dt);
+    cam.pitch = damp(cam.pitch, cam.targetPitch, titleMode ? 1.4 : 11, dt);
+    const dist = titleMode ? (portrait ? 10.2 : 8.5) : celebrateMode ? 9.0 : portrait ? 9.4 : 7.9;
+    cam.dist = damp(cam.dist, dist, 2.5, dt);
+
+    const focusTargetY = player.pos.y + 1.25;
+    cam.focus.x = damp(cam.focus.x, player.pos.x, titleMode ? 3 : 12, dt);
+    cam.focus.y = damp(cam.focus.y, focusTargetY, titleMode ? 3 : 12, dt);
+    cam.focus.z = damp(cam.focus.z, player.pos.z, titleMode ? 3 : 14, dt);
+
+    const cp = Math.cos(cam.pitch);
+    const sp = Math.sin(cam.pitch);
+    _camDesired.set(
+      cam.focus.x + Math.sin(cam.yaw) * cp * cam.dist,
+      cam.focus.y + sp * cam.dist,
+      cam.focus.z + Math.cos(cam.yaw) * cp * cam.dist,
+    );
+
+    // Keep the lens just above the terrain even at low pitch.
+    const below = sampleGround(world.islands, _camDesired.x, _camDesired.z, -0.9);
+    if (below && _camDesired.y < below.y + 0.75) _camDesired.y = below.y + 0.75;
+
+    camera.position.copy(_camDesired);
+
+    const fx = -Math.sin(cam.yaw);
+    const fz = -Math.cos(cam.yaw);
+    const rx = Math.cos(cam.yaw);
+    const rz = -Math.sin(cam.yaw);
+
+    if (titleMode) {
+      if (portrait) {
+        _camLook.set(
+          cam.focus.x + fx * 0.8 - rx * 0.18,
+          cam.focus.y - 0.6,
+          cam.focus.z + fz * 0.8 - rz * 0.18,
+        );
+      } else {
+        const side = aspect > 1.5 ? 1.72 : 1.1;
+        _camLook.set(
+          cam.focus.x + fx * 1.25 - rx * side,
+          cam.focus.y + 0.52,
+          cam.focus.z + fz * 1.25 - rz * side,
+        );
+      }
+    } else if (celebrateMode) {
+      _camLook.set(cam.focus.x + fx * 0.2, cam.focus.y + 0.55, cam.focus.z + fz * 0.2);
+    } else {
+      const up = portrait ? 1.05 : 0.7;
+      _camLook.set(cam.focus.x + fx * 0.45, cam.focus.y + up, cam.focus.z + fz * 0.45);
+    }
+
+    if (shake > 0.0005 && !titleMode && !celebrateMode) {
+      const s = shake;
+      camera.position.x += (Math.random() - 0.5) * s * 1.7;
+      camera.position.y += (Math.random() - 0.5) * s * 1.3;
+      camera.position.z += (Math.random() - 0.5) * s * 1.7;
+      _camLook.x += (Math.random() - 0.5) * s * 0.9;
+      _camLook.y += (Math.random() - 0.5) * s * 0.9;
+    }
+    shake = Math.max(0, shake - dt * 1.7);
+
+    camera.lookAt(_camLook);
+  }
+
+  // ————————————————————————————— Main step —————————————————————————————
+  let governorTime = 0;
+  let governorFrames = 0;
+
+  function step(dt, rawDt) {
+    elapsed += dt;
+
+    if (state === 'playing') {
+      runTime += dt;
+      simulate(dt);
+      // Gameplay auto-follow: when the player is moving and hasn't touched the look controls,
+      // gently swing the camera behind their direction of travel.
+      if (elapsed - cam.lastLookTime > 1.15 && player.speed > 1.2) {
+        cam.targetYaw = dampAngle(cam.targetYaw, player.heading, 1.5, dt);
+      }
+      cam.targetYaw = clamp(cam.targetYaw, -Math.PI * 2.5, Math.PI * 2.5);
+      computeFollowCamera(dt, false, false);
+      hero.group.position.copy(player.pos);
+      hero.group.rotation.y = 0;
+      hero.group.rotation.z = 0;
+
+      // Drive sprite animation (collision/win/loss are locked inside hero).
+      if (!hero.isLocked()) {
+        if (!player.grounded) {
+          if (hero.mode !== 'jump') hero.play('jump', { force: true, restart: true });
+        } else if (landRecover > 0) {
+          landRecover = Math.max(0, landRecover - dt);
+          if (hero.mode !== 'jump') hero.play('jump', { force: true });
+        } else if (player.speed > 0.45) {
+          if (hero.mode !== 'run') hero.play('run', { force: true });
+        } else {
+          if (hero.mode !== 'idle') hero.play('idle', { force: true });
+        }
+      }
+
+      const yawDiff = Math.atan2(Math.sin(cam.yaw - player.heading), Math.cos(cam.yaw - player.heading));
+      const frontView = Math.abs(yawDiff) > Math.PI * 0.55;
+      // Flip horizontally based on movement relative to camera so body/face turns with direction.
+      const camRightX = Math.cos(cam.yaw);
+      const camRightZ = -Math.sin(cam.yaw);
+      const moveRight = player.vel.x * camRightX + player.vel.z * camRightZ;
+      const moveForward = -(player.vel.x * (-Math.sin(cam.yaw)) + player.vel.z * (-Math.cos(cam.yaw)));
+      // Use stronger of lateral/forward signal; flip when there's clear sideways intent.
+      if (Math.abs(moveRight) > 0.12) {
+        hero.setFacing(moveRight > 0 ? -1 : 1);
+      } else if (player.speed < 0.2) {
+        // keep last facing when idle
+      }
+
+      hero.setVisible(invulnerable <= 0 || invulnerable > 1.2 || Math.sin(elapsed * 34) > -0.35);
+      hero.update(dt, {
+        speed: player.speed,
+        grounded: player.grounded,
+        vy: player.vel.y,
+        frontView,
+      }, camera);
+      world.update(dt, elapsed, player.pos);
+      updateHud();
+    } else if (state === 'title') {
+      hero.group.position.copy(player.pos);
+      hero.group.rotation.y = 0;
+      hero.group.rotation.z = 0;
+      hero.setVisible(true);
+      if (!hero.isLocked() && hero.mode !== 'idle') hero.play('idle', { force: true });
+      if (!hero.isLocked() && hero.mode === 'idle') { /* keep */ }
+      // Ensure idle pose on title.
+      if (hero.mode !== 'idle' && !hero.isLocked()) hero.play('idle', { force: true });
+      const titleYawDiff = Math.atan2(Math.sin(cam.yaw - player.heading), Math.cos(cam.yaw - player.heading));
+      hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: Math.abs(titleYawDiff) > Math.PI * 0.55 }, camera);
+      computeFollowCamera(dt, true, false);
+      world.update(dt, elapsed, player.pos);
+    } else if (state === 'paused') {
+      // Keep current pose; just billboard to camera.
+      const pauseYawDiff = Math.atan2(Math.sin(cam.yaw - player.heading), Math.cos(cam.yaw - player.heading));
+      hero.update(0, { speed: 0, grounded: true, vy: 0, frontView: Math.abs(pauseYawDiff) > Math.PI * 0.55 }, camera);
+      computeFollowCamera(0, false, false);
+    } else if (state === 'won') {
+      hero.group.position.copy(player.pos);
+      // Comedic victory bounce/wiggle.
+      const winBounce = Math.abs(Math.sin(elapsed * 7.5)) * 0.18;
+      const winWiggle = Math.sin(elapsed * 10) * 0.08;
+      hero.group.position.y += winBounce;
+      hero.group.rotation.y = 0;
+      hero.group.rotation.z = winWiggle;
+      hero.setVisible(true);
+      if (hero.mode !== 'win') hero.play('win', { force: true });
+      hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: true }, camera);
+      world.update(dt, elapsed, player.pos);
+      computeFollowCamera(dt, false, true);
+      if (winRevealTimer > 0) {
+        winRevealTimer -= dt;
+        if (winRevealTimer <= 0) showWinScreen();
+      }
+    }
+
+    atmosphere.update(dt, elapsed, camera, player.pos);
+
+    // Adaptive resolution: protect frame rate on phones and integrated GPUs.
+    if (!document.hidden && state === 'playing') {
+      governorTime += rawDt;
+      governorFrames += 1;
+      if (governorTime >= 3.0) {
+        lastFps = governorFrames / governorTime;
+        if (lastFps < 42 && dprScale > minDprScale) {
+          dprScale = Math.max(minDprScale, dprScale - 0.18);
+          resize();
+        }
+        governorTime = 0;
+        governorFrames = 0;
+      }
+    } else {
+      governorTime = 0;
+      governorFrames = 0;
+    }
+  }
+
+  let lastTime = performance.now();
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const rawDt = Math.min(0.1, Math.max(0.0001, (now - lastTime) / 1000));
+    lastTime = now;
+    const dt = Math.min(rawDt, 0.05);
+    if (!document.hidden) step(dt, rawDt);
+    renderer.render(scene, camera);
+
+    if (!firstFrameRendered) {
+      firstFrameRendered = true;
+      // Wait one paint so the loading veil fades over a real frame.
+      requestAnimationFrame(() => {
+        loading.classList.add('done');
+        window.setTimeout(() => loading.setAttribute('aria-hidden', 'true'), 800);
+      });
+    }
+  }
+
+  // ————————————————————————————— Diagnostics / QA API —————————————————————————————
+  // A tiny read-only handle used by automated smoke tests and curious players.
+  window.__RC__ = {
+    get state() {
+      return state;
+    },
+    get stats() {
+      return {
+        state,
+        distance: Number(maxDistance.toFixed(2)),
+        motes: motesCollected,
+        totalMotes: world.totalMotes,
+        time: Number(runTime.toFixed(2)),
+        fps: Number(lastFps.toFixed(1)),
+        dpr: Number(effectiveDpr().toFixed(2)),
+        dprScale,
+        quality,
+        touchDevice,
+        fov: camera.fov,
+        checkpointIsland: checkpoint.islandIndex,
+        player: {
+          x: Number(player.pos.x.toFixed(2)),
+          y: Number(player.pos.y.toFixed(2)),
+          z: Number(player.pos.z.toFixed(2)),
+          vx: Number(player.vel.x.toFixed(2)),
+          vy: Number(player.vel.y.toFixed(2)),
+          vz: Number(player.vel.z.toFixed(2)),
+          grounded: player.grounded,
+          island: player.island ? player.island.index : null,
+        },
+        camera: {
+          x: Number(camera.position.x.toFixed(2)),
+          y: Number(camera.position.y.toFixed(2)),
+          z: Number(camera.position.z.toFixed(2)),
+          yaw: Number(cam.yaw.toFixed(2)),
+        },
+        hazards: world.hazards.length,
+        drawCalls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+        exposure: renderer.toneMappingExposure,
+      };
+    },
+    start: startRun,
+    pause: pauseRun,
+    resume: resumeRun,
+    title: goTitle,
+  };
+
+  // Extended QA hooks (teleport, collect-all, raw scene handles) only exist with ?debug.
+  if (new URLSearchParams(window.location.search).has('debug')) {
+    window.__WORLD__ = world;
+    window.__SCENE__ = scene;
+    window.__RENDERER__ = renderer;
+    window.__CAMERA__ = camera;
+    window.__RC__.warpToIsland = (index) => {
+      const isl = world.islands[clamp(index, 0, world.islands.length - 1)];
+      const z = isl.cz + isl.radius * 0.62;
+      const y = islandSurfaceY(isl, 0, z - isl.cz);
+      player.pos.set(isl.cx, y, z);
+      player.vel.set(0, 0, 0);
+      player.grounded = true;
+      player.island = isl;
+      player.heading = 0;
+      player.headingTarget = 0;
+      checkpoint.islandIndex = isl.index;
+      checkpoint.x = isl.cx;
+      checkpoint.y = y;
+      checkpoint.z = z;
+      maxDistance = Math.max(maxDistance, clamp(-z, 0, GOAL_DISTANCE));
+      cam.focus.set(isl.cx, y + 1.25, z);
+      cam.yaw = 0;
+      cam.targetYaw = 0;
+      hero.group.position.copy(player.pos);
+      updateHud();
+      return true;
+    };
+    window.__RC__.collectAll = () => {
+      for (let i = 0; i < world.motes.length; i++) {
+        if (world.collectMote(i)) motesCollected += 1;
+      }
+      updateHud();
+      return motesCollected;
+    };
+  }
+
+  // Place the hero on the stage before the first frame.
+  resetPlayerToStart();
+  cam.focus.set(player.pos.x, player.pos.y + 1.25, player.pos.z);
+  updateHud(true);
+  try {
+    renderer.compile(scene, camera);
+  } catch (err) {
+    console.warn('Shader warm-up skipped:', err);
+  }
+  requestAnimationFrame(frame);
+
+  loadingSub.textContent = 'Golden hour is waiting';
+}
+
+try {
+  boot();
+} catch (err) {
+  console.error('Running Clouds failed to start:', err);
+  const sub = document.getElementById('loadingSub');
+  const loading = document.getElementById('loading');
+  if (sub) sub.textContent = 'This sky needs WebGL 2 — please try a current browser.';
+  if (loading) loading.classList.add('error');
+}
