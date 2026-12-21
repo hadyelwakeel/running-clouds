@@ -1,0 +1,14 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bakkar</title><style>body{text-align:center;background:linear-gradient(#0d2338,#26555e);color:white;min-height:100vh;margin:0;font:18px system-ui}h1{padding:4vh 0 0;margin:0;color:#ffc575;font-size:24px}button,select{font:inherit;border:none;border-radius:18px;background:#fff5dc;padding:8px 14px;margin:4px}img{height:49vh;max-width:95vw;object-fit:contain;margin:15vh auto 2vh;display:block}</style><h1>Running Clouds · بكار</h1>
+<select id="act"><option value="turn">الزوايا</option><option value="run">الجري من الخلف</option><option value="run-front">الجري من الأمام</option><option value="run-right">يمين</option><option value="left">شمال</option><option value="jump">القفز من الخلف</option><option value="jump-front">القفز من الأمام</option><option value="collision">التصادم</option><option value="win">الفوز</option><option value="loss">الخسارة</option></select>
+<img id="hero"><button onclick="step(-1,false)">السابق</button><button id="play" onclick="step(0,!on)">إيقاف</button><button onclick="step(1,false)">التالي</button><p id="num"></p>
+<script>
+let i=0,on=true,t
+function step(d,p){clearTimeout(t);i=(i+8+d)%8;on=p
+let a=act.value,l=a==='left',j=a.startsWith('jump'),r=a.startsWith('run')||l
+hero.src='frames/bakkar/'+(l?'run-right':a)+'/0'+(i+1)+'.png'
+hero.style.transform='scaleX('+(l?-1:1)+') translateY(-'+(j?[0,0,10,23,29,11,0,0][i]:0)+'%)'
+num.textContent='فريم '+(i+1)+' من ٨'
+play.textContent=on?'إيقاف':'تشغيل'
+if(on)t=setTimeout(()=>step(1,true),r?62.5:a==='turn'?280:i===7?650:j?125:200)}
+act.onchange=()=>{i=0;step(0,true)};step(0,true)
+</script></html>
