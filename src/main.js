@@ -28,6 +28,7 @@ const MAP_AMBIENCE_VOLUME = 0.18;
 
 // Character SFX.
 const BOBO_LAUGH_SRC = '/audio/bobo-laugh.mp3';
+const FALL_LOSE_SRC = '/audio/fall-lose.mp3';
 
 const $ = (id) => document.getElementById(id);
 
@@ -952,7 +953,7 @@ function boot() {
     const flash = 'radial-gradient(circle at 50% 55%, rgba(234,245,255,0.95), rgba(170,206,255,0.4))';
     flashScreen(flash, 0.6, 520);
     audio.respawn();
-    audio.fallCry(selectedHero);
+    audio.playSfx(FALL_LOSE_SRC, { volume: 0.75 });
     showToast('The wind lifts you back to solid cloud', '', 2100);
   }
 
