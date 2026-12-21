@@ -1296,9 +1296,15 @@ function boot() {
       runTime += dt;
       simulate(dt);
       // Gameplay auto-follow: when the player is moving and hasn't touched the look controls,
-      // gently swing the camera behind their direction of travel.
+      // gently swing the camera behind their direction of travel (but not when backing toward camera).
       if (elapsed - cam.lastLookTime > 1.15 && player.speed > 1.2) {
-        cam.targetYaw = dampAngle(cam.targetYaw, player.heading, 1.5, dt);
+        const camFx = -Math.sin(cam.yaw);
+        const camFz = -Math.cos(cam.yaw);
+        const moveForwardDot = (player.vel.x * camFx + player.vel.z * camFz);
+        // If moving mostly backward toward camera, keep camera in front so face is visible.
+        if (moveForwardDot > -0.15) {
+          cam.targetYaw = dampAngle(cam.targetYaw, player.heading, 1.5, dt);
+        }
       }
       cam.targetYaw = clamp(cam.targetYaw, -Math.PI * 2.5, Math.PI * 2.5);
       computeFollowCamera(dt, false, false);
