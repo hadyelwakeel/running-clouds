@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createAtmosphere } from './atmosphere.js';
 import { createWorld, sampleGround, islandSurfaceY, GOAL_DISTANCE, GATE_Z } from './world.js';
+import * as Aswan from './Aswan.js';
 import { createHero, getHeroDefs } from './hero.js';
 import { createAudio } from './audio.js';
 import { clamp, damp, dampAngle, formatTime, moveToward, storageGet, storageSet } from './utils.js';
@@ -20,6 +21,9 @@ const STORAGE_BEST = 'rc_best_distance_v1';
 const STORAGE_BEST_MOTES = 'rc_best_motes_v1';
 const STORAGE_HERO = 'rc_hero_v1';
 const STORAGE_TOUCH_CONTROLS = 'rc_touch_controls_v1';
+const STORAGE_CHAPTER = 'rc_chapter_v1';
+const STORAGE_ASWAN_BEST = 'rc_aswan_best_distance_v1';
+const STORAGE_ASWAN_BEST_MOTES = 'rc_aswan_best_motes_v1';
 
 // Per-map background music (swap this per map/theme).
 const MAP_MUSIC_SRC = '/audio/map1-funny.mp3';
@@ -81,6 +85,90 @@ function boot() {
   const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.12, 1400);
   const atmosphere = createAtmosphere(scene, renderer, quality);
   const world = createWorld(scene, quality);
+  world.group = world.group || scene; // skyway world adds directly to scene
+  let chapter = (Aswan.isAswanUnlocked() && storageGet(STORAGE_CHAPTER, 'skyway') === 'aswan') ? 'aswan' : 'skyway';
+  let aswanLevel = null;
+  let aswanRun = null;
+  let aswanLoadToken = 0;
+  let aswanMoteGroup = null;
+  let aswanMoteMeshes = [];
+  let aswanMotesCollected = 0;
+  let aswanGate = null;
+  let aswanFinishArmed = false;
+
+  function chapterLength() { return chapter === 'aswan' ? Aswan.length : GOAL_DISTANCE; }
+  function chapterGoalZ() { return chapter === 'aswan' ? -Aswan.length : GATE_Z; }
+  function chapterTotalMotes() { return chapter === 'aswan' ? Aswan.motes.length : world.totalMotes; }
+  function chapterCollected() { return chapter === 'aswan' ? aswanMotesCollected : motesCollected; }
+
+  function makeAswanMoteVisuals() {
+    if (aswanMoteGroup) { scene.remove(aswanMoteGroup); aswanMoteGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); }
+    aswanMoteGroup = new THREE.Group();
+    aswanMoteGroup.name = 'aswan-motes';
+    aswanMoteMeshes = [];
+    const geo = new THREE.SphereGeometry(0.22, 12, 12);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffd37a, transparent: true, opacity: 0.95, toneMapped: false });
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0xfff2bf, transparent: true, opacity: 0.28, toneMapped: false, depthWrite: false });
+    for (const m of Aswan.motes) {
+      const g = new THREE.Group();
+      g.position.set(m.x, m.y, m.z);
+      const core = new THREE.Mesh(geo, mat);
+      const halo = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 10), glowMat);
+      g.add(halo); g.add(core);
+      g.userData.id = m.id;
+      g.userData.baseY = m.y;
+      aswanMoteGroup.add(g);
+      aswanMoteMeshes.push(g);
+    }
+    aswanMoteGroup.visible = chapter === 'aswan';
+    scene.add(aswanMoteGroup);
+  }
+
+  function resetAswanRunState() {
+    aswanRun = Aswan.newAswanRun();
+    aswanMotesCollected = 0;
+    aswanFinishArmed = false;
+    for (const g of aswanMoteMeshes) g.visible = true;
+  }
+
+  function collectAswanMotesNear(px, py, pz) {
+    if (!aswanRun) return;
+    const r2 = COLLECT_RADIUS * COLLECT_RADIUS;
+    for (const g of aswanMoteMeshes) {
+      if (!g.visible) continue;
+      const dx = g.position.x - px;
+      const dy = g.position.y - py;
+      const dz = g.position.z - pz;
+      if (dx*dx + dy*dy + dz*dz <= r2) {
+        if (aswanRun.collect(g.userData.id)) {
+          g.visible = false;
+          aswanMotesCollected = aswanRun.score;
+          if (streakTimer <= 0) streak = 0;
+          streak += 1;
+          streakTimer = 2.8;
+          audio.collect(streak - 1);
+          popMoteCard();
+          updateHud();
+          if (aswanMotesCollected === Aswan.motes.length) {
+            showToast('Every sun mote gathered — the Nile shines!', 'gold', 3000);
+          }
+        }
+      }
+    }
+  }
+
+  function aswanGroundAt(x, z, margin = EDGE_MARGIN) {
+    const d = -z;
+    if (d < -20 || d > Aswan.length + 20) return null;
+    const idx = Math.floor(d / 20);
+    for (let i = Math.max(0, idx - 1); i <= Math.min(Aswan.platforms.length - 1, idx + 1); i++) {
+      const p = Aswan.platforms[i];
+      if (d >= p.start - margin && d <= p.end + margin && Math.abs(x - p.x) <= p.halfWidth + margin) {
+        return { y: p.height, island: { index: i, cx: p.x, cz: -(p.start + p.end) / 2, radius: (p.end - p.start) / 2, surfaceY: p.height } };
+      }
+    }
+    return null;
+  }
 
   const heroDefs = getHeroDefs();
   const storedHero = storageGet(STORAGE_HERO, 'girl');
@@ -130,6 +218,11 @@ function boot() {
     winBest: $('winBest'),
     winCopy: $('winCopy'),
     heroCards: Array.from(document.querySelectorAll('.hero-card[data-hero]')),
+    chapterCards: Array.from(document.querySelectorAll('.chapter-card[data-chapter]')),
+    aswanCard: aswanCard,
+    aswanState: aswanState,
+    nextChapterBtn: nextChapterBtn,
+    chapterName: null,
     homeBtn: homeBtn,
     settingsBtn: settingsBtn,
     settingsScreen: screenSettings,
@@ -193,9 +286,16 @@ function boot() {
     lastLookTime: -99,
   };
 
-  ui.moteTotal.textContent = `/ ${world.totalMotes}`;
-  if (ui.startMotes) ui.startMotes.innerHTML = `<b>${world.totalMotes}</b> sun motes`;
-  refreshBestBadge();
+  // Migrate verified Skyway completion for existing players.
+  const prevBestSky = parseInt(storageGet(STORAGE_BEST, '0'), 10) || 0;
+  if (prevBestSky >= GOAL_DISTANCE) Aswan.onSkywayVictory();
+  if (chapter === 'aswan' && !Aswan.isAswanUnlocked()) chapter = 'skyway';
+
+  ui.moteTotal.textContent = `/ ${chapterTotalMotes()}`;
+  if (ui.startMotes) ui.startMotes.innerHTML = `<b>${chapterTotalMotes()}</b> sun motes`;
+  syncChapterUi();
+  applyChapterVisuals();
+  if (chapter === 'aswan') { void loadAswanChapter().then((ok) => { if (ok) { resetRunState(); syncChapterUi(); } }); }
   ui.soundBtn.setAttribute('aria-label', audio.isMuted() ? 'Unmute sound' : 'Mute sound');
 
   function syncHeroCards() {
@@ -300,38 +400,61 @@ function boot() {
     ui.motesCard.classList.add('pop');
   }
 
+  function bestKeysFor(ch) {
+    if (ch === 'aswan') return { d: STORAGE_ASWAN_BEST, m: STORAGE_ASWAN_BEST_MOTES };
+    return { d: STORAGE_BEST, m: STORAGE_BEST_MOTES };
+  }
+  function getBest(ch = chapter) {
+    const k = bestKeysFor(ch);
+    return { d: parseInt(storageGet(k.d, '0'), 10) || 0, m: parseInt(storageGet(k.m, '0'), 10) || 0 };
+  }
   function refreshBestBadge() {
-    const bestD = parseInt(storageGet(STORAGE_BEST, '0'), 10) || 0;
-    const bestM = parseInt(storageGet(STORAGE_BEST_MOTES, '0'), 10) || 0;
-    if (bestD <= 0 && bestM <= 0) {
-      ui.bestStart.textContent = 'No runs yet';
-    } else {
-      ui.bestStart.textContent = `${Math.round(bestD)} m · ${bestM} motes`;
+    const { d: bestD, m: bestM } = getBest(chapter);
+    ui.bestStart.textContent = (bestD <= 0 && bestM <= 0) ? 'No runs yet' : `${Math.round(bestD)} m / ${bestM} motes`;
+  }
+  function syncChapterUi() {
+    const unlocked = Aswan.isAswanUnlocked();
+    for (const card of ui.chapterCards) {
+      const ch = card.dataset.chapter;
+      const locked = ch === 'aswan' && !unlocked;
+      const selected = ch === chapter;
+      card.classList.toggle('locked', locked);
+      card.classList.toggle('selected', selected);
+      card.setAttribute('aria-pressed', selected ? 'true' : 'false');
+      card.setAttribute('aria-disabled', locked ? 'true' : 'false');
     }
+    if (ui.aswanState) ui.aswanState.textContent = unlocked ? 'Unlocked' : 'Complete Skyway to unlock';
+    if (ui.nextChapterBtn) ui.nextChapterBtn.classList.toggle('hidden', !(chapter === 'skyway' && unlocked));
+    if (ui.startMotes) ui.startMotes.innerHTML = `<b>${chapterTotalMotes()}</b> sun motes`;
+    if (ui.moteTotal) ui.moteTotal.textContent = `/ ${chapterTotalMotes()}`;
+    refreshBestBadge();
   }
 
-  // ————————————————————————————— HUD —————————————————————————————
+  // ----------------------------- HUD -----------------------------
   let shownDistance = -1;
   let shownMotes = -1;
   let shownProgress = -1;
 
   function updateHud(force = false) {
-    const progress = clamp(maxDistance / GOAL_DISTANCE, 0, 1);
+    const totalLen = chapterLength();
+    const progress = clamp(maxDistance / totalLen, 0, 1);
     const displayDist = Math.floor(maxDistance + 0.0001);
+    const collected = chapterCollected();
     if (force || displayDist !== shownDistance) {
       shownDistance = displayDist;
-      ui.distNow.textContent = String(Math.min(GOAL_DISTANCE, displayDist));
-      ui.progress.setAttribute('aria-valuenow', String(Math.min(GOAL_DISTANCE, displayDist)));
+      ui.distNow.textContent = String(Math.min(Math.round(totalLen), displayDist));
+      ui.progress.setAttribute('aria-valuenow', String(Math.min(Math.round(totalLen), displayDist)));
     }
     if (force || Math.abs(progress - shownProgress) > 0.0008 || progress >= 1) {
       shownProgress = progress;
       ui.progressFill.style.transform = `scaleX(${progress.toFixed(4)})`;
       ui.progressPip.style.left = `${(progress * 100).toFixed(2)}%`;
     }
-    if (force || motesCollected !== shownMotes) {
-      shownMotes = motesCollected;
-      ui.moteNow.textContent = String(motesCollected);
+    if (force || collected !== shownMotes) {
+      shownMotes = collected;
+      ui.moteNow.textContent = String(collected);
     }
+    if (ui.moteTotal) ui.moteTotal.textContent = `/ ${chapterTotalMotes()}`;
   }
 
   function clearTransientUi() {
@@ -343,6 +466,28 @@ function boot() {
 
   // ————————————————————————————— Run lifecycle —————————————————————————————
   function resetPlayerToStart() {
+    if (chapter === 'aswan') {
+      const sx = 0;
+      const sz = 0;
+      const sy = 0;
+      player.pos.set(sx, sy, sz);
+      player.vel.set(0, 0, 0);
+      player.grounded = true;
+      player.heading = 0;
+      player.headingTarget = 0;
+      player.island = { index: 0, cx: Aswan.platforms[0].x, cz: 0, surfaceY: 0 };
+      player.speed = 0;
+      player.landImpact = 0;
+      checkpoint.islandIndex = 0;
+      checkpoint.x = sx; checkpoint.z = sz; checkpoint.y = sy;
+      hero.group.position.copy(player.pos);
+      hero.group.rotation.y = 0;
+      hero.setVisible(true);
+      hero.reset();
+      hero.play('idle', { force: true });
+      return;
+    }
+
     const y = islandSurfaceY(startIsland, 0, START_Z);
     player.pos.set(startIsland.cx, y, startIsland.cz + START_Z);
     player.vel.set(0, 0, 0);
@@ -370,6 +515,7 @@ function boot() {
     world.resetMotes();
     world.resetHazards();
     motesCollected = 0;
+    if (chapter === 'aswan') resetAswanRunState();
     maxDistance = 0;
     streak = 0;
     streakTimer = 0;
@@ -393,6 +539,7 @@ function boot() {
     shownDistance = -1;
     shownMotes = -1;
     shownProgress = -1;
+    if (ui.moteTotal) ui.moteTotal.textContent = `/ ${chapterTotalMotes()}`;
     updateHud(true);
 
     cam.lastLookTime = -99;
@@ -402,8 +549,79 @@ function boot() {
     cam.targetYaw = 0;
   }
 
-  function startRun() {
+  function disposeAswanLevel() {
+    if (aswanLevel && typeof aswanLevel.dispose === 'function') {
+      try { aswanLevel.dispose(); } catch (e) { console.warn('Aswan dispose failed', e); }
+    }
+    aswanLevel = null;
+    if (aswanMoteGroup) {
+      scene.remove(aswanMoteGroup);
+      aswanMoteGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
+      aswanMoteGroup = null;
+      aswanMoteMeshes = [];
+    }
+  }
+
+  function applyChapterVisuals() {
+    const isAswan = chapter === 'aswan' && !!aswanLevel;
+    if (world.root) world.root.visible = !isAswan;
+    if (aswanMoteGroup) aswanMoteGroup.visible = isAswan;
+    if (!isAswan) {
+      scene.background = new THREE.Color(0x9ac6ff);
+      scene.fog = new THREE.FogExp2(0xbfd9ff, 0.0062);
+    }
+  }
+
+  async function loadAswanChapter() {
+    const token = ++aswanLoadToken;
+    if (aswanLevel) { applyChapterVisuals(); return true; }
+    try {
+      showToast('Loading Aswan...', 'gold', 1200);
+      const level = await Aswan.createAswan(scene, import.meta.env.BASE_URL + 'aswan/');
+      if (token !== aswanLoadToken) { try { level.dispose(); } catch {} return false; }
+      if (chapter !== 'aswan') { try { level.dispose(); } catch {} return false; }
+      aswanLevel = level;
+      makeAswanMoteVisuals();
+      resetAswanRunState();
+      applyChapterVisuals();
+      return true;
+    } catch (err) {
+      console.error('Failed to load Aswan:', err);
+      chapter = 'skyway';
+      storageSet(STORAGE_CHAPTER, 'skyway');
+      applyChapterVisuals();
+      syncChapterUi();
+      showToast('Aswan failed to load. Tap Aswan to retry.', 'warn', 3200);
+      return false;
+    }
+  }
+
+  async function setChapter(next, { persist = true } = {}) {
+    if (next === 'aswan' && !Aswan.isAswanUnlocked()) {
+      showToast('Complete Skyway to unlock Aswan.', 'warn', 2200);
+      syncChapterUi();
+      return false;
+    }
+    chapter = next;
+    if (persist) storageSet(STORAGE_CHAPTER, chapter);
+    if (chapter === 'aswan') {
+      const ok = await loadAswanChapter();
+      if (!ok) return false;
+    } else {
+      aswanLoadToken++; // invalidate stale loads
+    }
+    applyChapterVisuals();
+    resetRunState();
+    syncChapterUi();
+    return true;
+  }
+
+  async function startRun() {
     audio.ensure();
+    if (chapter === 'aswan' && !aswanLevel) {
+      const ok = await loadAswanChapter();
+      if (!ok) return;
+    }
     setScreen(ui.settingsScreen, false);
     audio.setPaused(false);
     clearTransientUi();
@@ -434,7 +652,7 @@ function boot() {
     touchJumpHeld = false;
     ui.jumpBtn.classList.remove('pressed');
     ui.pauseDist.textContent = `${Math.floor(maxDistance)} m`;
-    ui.pauseMotes.textContent = `${motesCollected} / ${world.totalMotes}`;
+    ui.pauseMotes.textContent = `${chapterCollected()} / ${chapterTotalMotes()}`;
     ui.pauseTime.textContent = formatTime(runTime);
     setScreen(ui.pauseScreen, true);
     audio.setPaused(true);
@@ -464,7 +682,7 @@ function boot() {
     setScreen(ui.startScreen, true);
     setBodyState('title');
     ui.tutorial.classList.remove('dim');
-    refreshBestBadge();
+    syncChapterUi();
     cam.yaw = 0.36;
     cam.targetYaw = 0.36;
     cam.pitch = 0.21;
@@ -474,8 +692,8 @@ function boot() {
 
   function triggerWin() {
     if (state !== 'playing') return;
-    maxDistance = GOAL_DISTANCE;
-    const g = sampleGround(world.islands, player.pos.x, player.pos.z, 0.28);
+    maxDistance = chapterLength();
+    const g = (chapter === 'aswan') ? aswanGroundAt(player.pos.x, player.pos.z, 0.28) : sampleGround(world.islands, player.pos.x, player.pos.z, 0.28);
     if (g) {
       player.pos.y = g.y;
       player.grounded = true;
@@ -504,47 +722,63 @@ function boot() {
     } else {
       audio.victoryLaugh(selectedHero);
     }
-    world.burst(world.gateCenter, '#ffd78c', '#fff7e6', 46, 6.2);
-    world.burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.4, player.pos.z), '#ffcf8a', '#ffe9c6', 24, 3.6);
+    if (chapter === 'skyway') {
+      Aswan.onSkywayVictory();
+      world.burst(world.gateCenter, '#ffd78c', '#fff7e6', 46, 6.2);
+      world.burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.4, player.pos.z), '#ffcf8a', '#ffe9c6', 24, 3.6);
+    } else {
+      world.burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.4, player.pos.z), '#ffd27a', '#fff3c9', 28, 4.2);
+    }
     shake = 0.18;
     hero.play('win', { force: true });
   }
 
   function showWinScreen() {
-    const prevBestD = parseInt(storageGet(STORAGE_BEST, '0'), 10) || 0;
-    const prevBestM = parseInt(storageGet(STORAGE_BEST_MOTES, '0'), 10) || 0;
-    const distanceScore = Math.min(GOAL_DISTANCE, Math.round(maxDistance));
-    const newDistanceBest = distanceScore > prevBestD;
-    const newMotesBest = motesCollected > prevBestM;
-    storageSet(STORAGE_BEST, Math.max(prevBestD, distanceScore));
-    storageSet(STORAGE_BEST_MOTES, Math.max(prevBestM, motesCollected));
+    const prev = getBest(chapter);
+    const distanceScore = Math.min(Math.round(chapterLength()), Math.round(maxDistance));
+    const collected = chapterCollected();
+    const total = chapterTotalMotes();
+    const newDistanceBest = distanceScore > prev.d;
+    const newMotesBest = collected > prev.m;
+    const k = bestKeysFor(chapter);
+    storageSet(k.d, Math.max(prev.d, distanceScore));
+    storageSet(k.m, Math.max(prev.m, collected));
     refreshBestBadge();
-
     ui.winDist.textContent = `${distanceScore} m`;
-    ui.winMotes.textContent = `${motesCollected} / ${world.totalMotes}`;
+    ui.winMotes.textContent = `${collected} / ${total}`;
     ui.winTime.textContent = formatTime(runTime);
-    const ratio = world.totalMotes > 0 ? motesCollected / world.totalMotes : 0;
-    if (ratio >= 0.9) {
-      ui.winCopy.textContent = 'Every mote of evening light followed you home. The sky feels a little brighter now.';
-    } else if (ratio >= 0.55) {
-      ui.winCopy.textContent = 'Evening opens into a wider sky. You carried most of the lost light safely through the gate.';
+    const ratio = total > 0 ? collected / total : 0;
+    const kicker = ui.winCard ? ui.winCard.querySelector('.win-kicker') : null;
+    const h2 = ui.winCard ? ui.winCard.querySelector('h2') : null;
+    if (chapter === 'aswan') {
+      if (ratio >= 0.9) ui.winCopy.textContent = 'You carried the sun motes across the Nile. Abu Simbel glows ahead in golden light.';
+      else if (ratio >= 0.55) ui.winCopy.textContent = 'The Nile path is yours. A few sun motes still shimmer behind you for another run.';
+      else ui.winCopy.textContent = 'You reached Abu Simbel. Return to gather more sun motes along the river islands.';
+      if (kicker) kicker.textContent = 'Chapter II Complete';
+      if (h2) h2.innerHTML = 'The Nile<br><em>welcomes you.</em>';
     } else {
-      ui.winCopy.textContent = 'Evening opens into a wider sky. There are still sun motes adrift — come back and gather a few more.';
+      if (ratio >= 0.9) ui.winCopy.textContent = 'Every mote of evening light followed you home. The sky feels a little brighter now.';
+      else if (ratio >= 0.55) ui.winCopy.textContent = 'Evening opens into a wider sky. You carried most of the lost light safely through the gate.';
+      else ui.winCopy.textContent = 'Evening opens into a wider sky. There are still sun motes adrift - come back and gather a few more.';
+      if (kicker) kicker.textContent = 'Journey Complete';
+      if (h2) h2.innerHTML = 'You reached<br><em>the far sky.</em>';
     }
     if (newDistanceBest || newMotesBest) {
       ui.winBest.classList.remove('neutral');
       const parts = [];
-      if (newDistanceBest) parts.push(`New best distance · ${distanceScore} m`);
-      if (newMotesBest) parts.push(`${motesCollected} motes`);
-      ui.winBest.textContent = parts.join('  ·  ');
+      if (newDistanceBest) parts.push(`New best distance: ${distanceScore} m`);
+      if (newMotesBest) parts.push(`${collected} motes`);
+      ui.winBest.textContent = parts.join('  |  ');
     } else {
       ui.winBest.classList.add('neutral');
-      ui.winBest.textContent = `Personal best · ${Math.round(prevBestD)} m · ${prevBestM} motes`;
+      ui.winBest.textContent = `Personal best: ${Math.round(prev.d)} m / ${prev.m} motes`;
     }
+    if (ui.nextChapterBtn) ui.nextChapterBtn.classList.toggle('hidden', !(chapter === 'skyway' && Aswan.isAswanUnlocked()));
+    syncChapterUi();
     setScreen(ui.winScreen, true);
   }
 
-  // ————————————————————————————— Input —————————————————————————————
+  // ----------------------------- Input -----------------------------
   const MOVE_KEYS = new Set([
     'KeyW',
     'KeyA',
@@ -567,24 +801,24 @@ function boot() {
     }
 
     if (e.code === 'Enter') {
-      if (state === 'title') startRun();
+      if (state === 'title') { void startRun(); }
       else if (state === 'paused') resumeRun();
-      else if (state === 'won') startRun();
+      else if (state === 'won') { void startRun(); }
       return;
     }
 
     if (e.code === 'KeyR' && (state === 'paused' || state === 'won')) {
-      startRun();
+      void startRun();
       return;
     }
 
     if (e.code === 'Space') {
       if (state === 'title') {
-        startRun();
+        void startRun();
         return;
       }
       if (state === 'won' && winRevealTimer <= 0) {
-        startRun();
+        void startRun();
         return;
       }
       if (state === 'playing') {
@@ -762,11 +996,40 @@ function boot() {
     { capture: true, passive: true },
   );
 
+  // Chapter selection
+  ui.chapterCards.forEach((card) => {
+    card.addEventListener('click', async (e) => {
+      e.currentTarget.blur();
+      audio.click();
+      const next = card.dataset.chapter;
+      if (!next) return;
+      if (next === 'aswan' && !Aswan.isAswanUnlocked()) {
+        showToast('Complete Skyway first to unlock Aswan.', 'warn', 2200);
+        syncChapterUi();
+        return;
+      }
+      await setChapter(next, { persist: true });
+    });
+  });
+
+  if (ui.nextChapterBtn) {
+    ui.nextChapterBtn.addEventListener('click', async (e) => {
+      e.currentTarget.blur();
+      audio.click();
+      if (!Aswan.isAswanUnlocked()) {
+        showToast('Complete Skyway first to unlock Aswan.', 'warn', 2200);
+        return;
+      }
+      await setChapter('aswan', { persist: true });
+      void startRun();
+    });
+  }
+
   // Buttons
   ui.startBtn.addEventListener('click', (e) => {
     e.currentTarget.blur();
     audio.click();
-    startRun();
+    void startRun();
   });
   ui.resumeBtn.addEventListener('click', (e) => {
     e.currentTarget.blur();
@@ -775,12 +1038,12 @@ function boot() {
   ui.restartBtn.addEventListener('click', (e) => {
     e.currentTarget.blur();
     audio.click();
-    startRun();
+    void startRun();
   });
   ui.againBtn.addEventListener('click', (e) => {
     e.currentTarget.blur();
     audio.click();
-    startRun();
+    void startRun();
   });
   ui.titleBtn.addEventListener('click', (e) => {
     e.currentTarget.blur();
@@ -1027,7 +1290,7 @@ function boot() {
     if (player.grounded) {
       const nx = player.pos.x + player.vel.x * dt;
       const nz = player.pos.z + player.vel.z * dt;
-      const ground = sampleGround(world.islands, nx, nz, EDGE_MARGIN);
+      const ground = (chapter === 'aswan') ? aswanGroundAt(nx, nz, EDGE_MARGIN) : sampleGround(world.islands, nx, nz, EDGE_MARGIN);
       if (ground) {
         const stepUp = ground.y - player.pos.y;
         if (stepUp > 0.68) {
@@ -1063,7 +1326,7 @@ function boot() {
       player.pos.y += player.vel.y * dt;
 
       if (player.vel.y <= 0 && player.pos.y < 6) {
-        const ground = sampleGround(world.islands, player.pos.x, player.pos.z, EDGE_MARGIN);
+        const ground = (chapter === 'aswan') ? aswanGroundAt(player.pos.x, player.pos.z, EDGE_MARGIN) : sampleGround(world.islands, player.pos.x, player.pos.z, EDGE_MARGIN);
         if (ground && prevY >= ground.y - 0.06 && player.pos.y <= ground.y) {
           const impact = -player.vel.y;
           player.pos.y = ground.y;
@@ -1090,46 +1353,66 @@ function boot() {
     hero.group.position.copy(player.pos);
 
     // ——— Checkpoint ———
+    // --- Checkpoint ---
     if (player.grounded && player.island && player.island.index > checkpoint.islandIndex) {
-      const isl = player.island;
-      const cpRho = 0.64;
-      const sz = isl.cz + isl.radius * cpRho * 0.96;
-      checkpoint.islandIndex = isl.index;
-      checkpoint.x = isl.cx;
-      checkpoint.z = sz;
-      checkpoint.y = islandSurfaceY(isl, 0, sz - isl.cz);
+      if (chapter === 'aswan') {
+        const p = Aswan.platforms[player.island.index];
+        if (p) {
+          checkpoint.islandIndex = player.island.index;
+          checkpoint.x = p.x;
+          checkpoint.z = -((p.start + p.end) / 2);
+          checkpoint.y = p.height;
+        }
+      } else {
+        const isl = player.island;
+        const cpRho = 0.64;
+        const sz = isl.cz + isl.radius * cpRho * 0.96;
+        checkpoint.islandIndex = isl.index;
+        checkpoint.x = isl.cx;
+        checkpoint.z = sz;
+        checkpoint.y = islandSurfaceY(isl, 0, sz - isl.cz);
+      }
     }
 
-    // ——— Collectibles ———
+    // --- Collectibles ---
     const pcx = player.pos.x;
     const pcy = player.pos.y + 0.95;
     const pcz = player.pos.z;
-    const collectR2 = COLLECT_RADIUS * COLLECT_RADIUS;
-    for (let i = 0; i < world.motes.length; i++) {
-      const m = world.motes[i];
-      if (m.collected) continue;
-      if (Math.abs(m.z - pcz) > 2.4) continue;
-      const dx = m.x - pcx;
-      const dy = m.baseY - pcy;
-      const dz = m.z - pcz;
-      if (dx * dx + dy * dy + dz * dz <= collectR2) {
-        if (world.collectMote(i)) {
-          if (streakTimer <= 0) streak = 0;
-          streak += 1;
-          streakTimer = 2.8;
-          motesCollected += 1;
-          audio.collect(streak - 1);
-          popMoteCard();
-          updateHud();
-          if (motesCollected === world.totalMotes) {
-            showToast('Every sun mote gathered — the sky is yours', 'gold', 3000);
+    if (chapter === 'aswan') {
+      collectAswanMotesNear(pcx, pcy, pcz);
+      for (const g of aswanMoteMeshes) {
+        if (!g.visible) continue;
+        g.position.y = g.userData.baseY + Math.sin(elapsed * 2.2 + g.userData.id * 0.35) * 0.08;
+        g.rotation.y += dt * 0.8;
+      }
+    } else {
+      const collectR2 = COLLECT_RADIUS * COLLECT_RADIUS;
+      for (let i = 0; i < world.motes.length; i++) {
+        const m = world.motes[i];
+        if (m.collected) continue;
+        if (Math.abs(m.z - pcz) > 2.4) continue;
+        const dx = m.x - pcx;
+        const dy = m.baseY - pcy;
+        const dz = m.z - pcz;
+        if (dx * dx + dy * dy + dz * dz <= collectR2) {
+          if (world.collectMote(i)) {
+            if (streakTimer <= 0) streak = 0;
+            streak += 1;
+            streakTimer = 2.8;
+            motesCollected += 1;
+            audio.collect(streak - 1);
+            popMoteCard();
+            updateHud();
+            if (motesCollected === world.totalMotes) {
+              showToast('Every sun mote gathered - the sky is yours', 'gold', 3000);
+            }
           }
         }
       }
     }
 
-    // ——— Storm wisps ———
-    if (invulnerable <= 0) {
+    // --- Storm wisps (Skyway only) ---
+    if (chapter !== 'aswan' && invulnerable <= 0) {
       const center = new THREE.Vector3(pcx, pcy, pcz);
       for (let i = 0; i < world.hazards.length; i++) {
         const h = world.hazards[i];
@@ -1141,8 +1424,7 @@ function boot() {
           let nx = pcx - h.current.x;
           let nz = pcz - h.current.z;
           const len = Math.hypot(nx, nz) || 1;
-          nx /= len;
-          nz /= len;
+          nx /= len; nz /= len;
           player.vel.x = nx * 7.4 + player.vel.x * 0.15;
           player.vel.z = nz * 7.4 + player.vel.z * 0.15;
           player.vel.y = 6.6;
@@ -1158,9 +1440,9 @@ function boot() {
           if (lost > 0) {
             motesCollected -= lost;
             updateHud();
-            showToast(`A storm wisp brushes past  ·  −${lost} sun mote${lost > 1 ? 's' : ''}`, 'bad', 2300);
+            showToast(`A storm wisp brushes past - -${lost} sun mote${lost > 1 ? 's' : ''}`, 'bad', 2300);
           } else {
-            showToast('A storm wisp brushes past — shake it off', 'bad', 2100);
+            showToast('A storm wisp brushes past - shake it off', 'bad', 2100);
           }
           world.burst(center, '#b487ff', '#ff8ee1', 22, 4.4);
           flashScreen('radial-gradient(circle at 50% 55%, rgba(233,176,255,0.65), rgba(120,73,206,0.25))', 0.58, 460);
@@ -1171,38 +1453,48 @@ function boot() {
       }
     }
 
-    // ——— Fall recovery ———
+    // --- Fall recovery ---
     if (player.pos.y < checkpoint.y - 13 || player.pos.y < -18) {
       doRespawn();
     }
 
-    // ——— Progress ———
-    const dist = clamp(-player.pos.z, 0, GOAL_DISTANCE);
+    // --- Progress ---
+    const dist = clamp(-player.pos.z, 0, chapterLength());
     if (dist > maxDistance) maxDistance = dist;
 
-    if (!midLaughPlayed && maxDistance >= GOAL_DISTANCE * 0.5) {
+    if (!midLaughPlayed && maxDistance >= chapterLength() * 0.5) {
       midLaughPlayed = true;
       if (selectedHero === 'bobo') {
         audio.playSfx(BOBO_LAUGH_SRC, { volume: 0.55 });
-        showToast('Bobo laughs it off! Keep going!', 'gold', 1600);
+        showToast(chapter === 'aswan' ? 'Bobo laughs by the Nile! Keep going!' : 'Bobo laughs it off! Keep going!', 'gold', 1600);
       }
     }
 
     if (!hasShownOpeningToast && runTime > 0.75) {
       hasShownOpeningToast = true;
-      showToast('Follow the sun motes to the golden gate', 'gold', 2600);
+      showToast(chapter === 'aswan' ? 'Follow the sun motes along the Nile to Abu Simbel' : 'Follow the sun motes to the golden gate', 'gold', 2600);
     }
-    if (!hasSeenWispMessage && player.pos.z < world.islands[7].cz + 7.5) {
+    if (chapter !== 'aswan' && !hasSeenWispMessage && player.pos.z < world.islands[7].cz + 7.5) {
       hasSeenWispMessage = true;
-      showToast('Storm wisps ahead — weave around them', '', 2500);
+      showToast('Storm wisps ahead - weave around them', '', 2500);
     }
-    if (!gateWarned && player.pos.z < GATE_Z + 62) {
+    if (chapter !== 'aswan' && !gateWarned && player.pos.z < GATE_Z + 62) {
       gateWarned = true;
       showToast('The golden gate is close', 'gold', 2500);
     }
+    if (chapter === 'aswan' && !gateWarned && dist > Aswan.length - 80) {
+      gateWarned = true;
+      showToast('Abu Simbel is close', 'gold', 2500);
+    }
 
-    // ——— Gate ———
-    if (player.pos.z <= GATE_Z) triggerWin();
+    // --- Finish ---
+    if (chapter === 'aswan') {
+      if (aswanRun && player.grounded && aswanRun.finished(player.pos.x, -player.pos.z)) {
+        triggerWin();
+      }
+    } else {
+      if (player.pos.z <= GATE_Z) triggerWin();
+    }
   }
 
   // ————————————————————————————— Cameras —————————————————————————————
@@ -1356,7 +1648,8 @@ function boot() {
         frontView,
         viewSector,
       }, camera);
-      world.update(dt, elapsed, player.pos);
+      if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed); }
+      else { world.update(dt, elapsed, player.pos); }
       updateHud();
     } else if (state === 'title') {
       hero.group.position.copy(player.pos);
@@ -1370,7 +1663,8 @@ function boot() {
       const titleYawDiff = Math.atan2(Math.sin(cam.yaw - player.heading), Math.cos(cam.yaw - player.heading));
       hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: Math.abs(titleYawDiff) > Math.PI * 0.55 }, camera);
       computeFollowCamera(dt, true, false);
-      world.update(dt, elapsed, player.pos);
+      if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(0, elapsed); }
+      else { world.update(dt, elapsed, player.pos); }
     } else if (state === 'paused') {
       // Keep current pose; just billboard to camera.
       const pauseYawDiff = Math.atan2(Math.sin(cam.yaw - player.heading), Math.cos(cam.yaw - player.heading));
@@ -1387,7 +1681,8 @@ function boot() {
       hero.setVisible(true);
       if (hero.mode !== 'win') hero.play('win', { force: true });
       hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: true }, camera);
-      world.update(dt, elapsed, player.pos);
+      if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed); }
+      else { world.update(dt, elapsed, player.pos); }
       computeFollowCamera(dt, false, true);
       if (winRevealTimer > 0) {
         winRevealTimer -= dt;
@@ -1538,6 +1833,7 @@ function boot() {
 try {
   boot();
 } catch (err) {
+  window.__RC_BOOT_ERR__ = err;
   console.error('Running Clouds failed to start:', err);
   const sub = document.getElementById('loadingSub');
   const loading = document.getElementById('loading');

@@ -477,6 +477,9 @@ function createLanternPoleGeometry() {
 // ————————————————————————————————————————————————————————————————
 
 export function createWorld(scene, quality) {
+  const root = new THREE.Group();
+  root.name = 'skyway-root';
+  scene.add(root);
   const isLow = quality === 'low';
   const rand = mulberry32(20261221);
   const glowTex = createGlowTexture(128);
@@ -549,12 +552,12 @@ export function createWorld(scene, quality) {
   const topMesh = new THREE.Mesh(mergeGeometries(topGeos, false), grassMat);
   topMesh.receiveShadow = true;
   topMesh.name = 'IslandTops';
-  scene.add(topMesh);
+  root.add(topMesh);
 
   const rockMesh = new THREE.Mesh(mergeGeometries(rockGeos, false), rockMat);
   rockMesh.receiveShadow = true;
   rockMesh.name = 'IslandCliffs';
-  scene.add(rockMesh);
+  root.add(rockMesh);
   topGeos.forEach((g) => g.dispose());
   rockGeos.forEach((g) => g.dispose());
 
@@ -626,7 +629,7 @@ export function createWorld(scene, quality) {
     mesh.castShadow = castShadow;
     mesh.receiveShadow = receiveShadow;
     mesh.computeBoundingSphere();
-    scene.add(mesh);
+    root.add(mesh);
     return mesh;
   }
 
@@ -882,7 +885,7 @@ export function createWorld(scene, quality) {
   });
   const lanternHalos = new THREE.Points(haloGeo, haloMat);
   lanternHalos.renderOrder = 3;
-  scene.add(lanternHalos);
+  root.add(lanternHalos);
 
   // ————————————————————————————————————————————————————————————
   //  Sun motes (collectibles)
@@ -949,7 +952,7 @@ export function createWorld(scene, quality) {
   const moteCore = new THREE.InstancedMesh(moteCoreGeo, moteCoreMat, totalMotes);
   moteCore.frustumCulled = false;
   moteCore.renderOrder = 1;
-  scene.add(moteCore);
+  root.add(moteCore);
 
   const moteHaloPositions = new Float32Array(totalMotes * 3);
   const moteHaloColors = new Float32Array(totalMotes * 3);
@@ -980,7 +983,7 @@ export function createWorld(scene, quality) {
   const moteHalos = new THREE.Points(moteHaloGeo, moteHaloMat);
   moteHalos.frustumCulled = false;
   moteHalos.renderOrder = 4;
-  scene.add(moteHalos);
+  root.add(moteHalos);
 
   // ——— Sparkle burst pool ———
   const MAX_PARTICLES = 140;
@@ -1008,7 +1011,7 @@ export function createWorld(scene, quality) {
   const sparkles = new THREE.Points(particleGeo, particleMat);
   sparkles.frustumCulled = false;
   sparkles.renderOrder = 6;
-  scene.add(sparkles);
+  root.add(sparkles);
 
   function burst(position, colorA = '#ffd36a', colorB = '#fff6dc', count = 16, speed = 2.8) {
     const ca = new THREE.Color(colorA);
@@ -1077,7 +1080,7 @@ export function createWorld(scene, quality) {
   const wispMesh = new THREE.InstancedMesh(wispGeo, wispMat, hazards.length);
   wispMesh.castShadow = true;
   wispMesh.frustumCulled = false;
-  scene.add(wispMesh);
+  root.add(wispMesh);
 
   const wispEyesPositions = new Float32Array(hazards.length * 2 * 3);
   const wispAuraPositions = new Float32Array(hazards.length * 3);
@@ -1113,8 +1116,8 @@ export function createWorld(scene, quality) {
   wispAura.frustumCulled = false;
   wispEyes.renderOrder = 5;
   wispAura.renderOrder = 4;
-  scene.add(wispEyes);
-  scene.add(wispAura);
+  root.add(wispEyes);
+  root.add(wispAura);
 
   // ————————————————————————————————————————————————————————————
   //  Finish gate: carved pillars, golden portal ring and light halo
@@ -1126,7 +1129,7 @@ export function createWorld(scene, quality) {
   const gateGround = islandSurfaceY(finalIsland, 0, gateLocalZ);
   const gateGroup = new THREE.Group();
   gateGroup.position.set(finalIsland.cx, 0, GATE_Z);
-  scene.add(gateGroup);
+  root.add(gateGroup);
 
   const gateStoneParts = [];
   for (const side of [-1, 1]) {
@@ -1429,6 +1432,7 @@ export function createWorld(scene, quality) {
   resetHazards();
 
   return {
+    root,
     islands,
     motes,
     hazards,

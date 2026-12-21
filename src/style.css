@@ -1953,3 +1953,30 @@ body.is-touch .tutorial .touch-only {
 @media (max-width: 860px) { .hero-card-img-single { width: 90px !important; height: 90px !important; } }
 .screen-start .start-content { width: min(860px, 100%); max-width: 860px; }
 body.hide-touch-controls #mobileControls { display: none !important; }
+
+/* Chapter select */
+.chapter-select { margin: 0 0 22px; max-width: 760px; }
+.chapter-cards { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:14px; }
+.chapter-card {
+  position:relative; display:flex; align-items:center; gap:14px; min-height:110px; padding:12px 14px;
+  border-radius:22px; border:1px solid rgba(255,244,225,0.18);
+  background:linear-gradient(155deg, rgba(18,32,58,0.62), rgba(10,20,40,0.38));
+  box-shadow:0 10px 28px rgba(4,10,24,0.22), inset 0 1px 0 rgba(255,255,255,0.12);
+  backdrop-filter: blur(14px) saturate(1.1); -webkit-backdrop-filter: blur(14px) saturate(1.1);
+  text-align:left; overflow:hidden; transition: transform .28s cubic-bezier(.2,.8,.2,1), border-color .28s ease, box-shadow .28s ease;
+}
+.chapter-card:hover { transform: translateY(-2px); border-color: rgba(255,225,170,0.42); }
+.chapter-card.selected { border-color: rgba(255,214,140,0.72); box-shadow: 0 16px 38px rgba(4,10,24,0.28), 0 0 0 1px rgba(255,209,130,0.28), 0 0 40px rgba(255,170,90,0.12); }
+.chapter-card.locked { opacity: 0.78; }
+.chapter-card.locked::after { content:'🔒'; position:absolute; top:12px; right:12px; font-size:14px; opacity:0.9; }
+.chapter-card-art { width:86px; min-width:86px; height:86px; border-radius:16px; background-size:cover; background-position:center; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.12); }
+.chapter-skyway { background-image: linear-gradient(180deg, #7aa7ff 0%, #ffcf96 55%, #ffb06f 100%); }
+.chapter-aswan { background-image: linear-gradient(180deg, #ffd89a 0%, #f0a45a 45%, #2a8a8a 100%); }
+.chapter-card-meta { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.chapter-card-kicker { font-size:9px; font-weight:800; letter-spacing:.18em; text-transform:uppercase; color: rgba(255,223,170,0.78); }
+.chapter-card-name { font-family: var(--font-serif); font-size:30px; line-height:0.95; color:#fff7ea; }
+.chapter-card-tag { font-size:10px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color: rgba(255,240,216,0.62); line-height:1.5; }
+.chapter-card-state { margin-left:auto; align-self:flex-start; font-size:9px; font-weight:800; letter-spacing:.1em; text-transform:uppercase; color:#ffe2a8; background:rgba(255,255,255,0.08); border:1px solid rgba(255,244,225,0.16); padding:7px 10px; border-radius:999px; white-space:nowrap; }
+.chapter-card.locked .chapter-card-state { color: rgba(255,235,210,0.72); }
+@media (max-width: 860px) { .chapter-cards { grid-template-columns: 1fr; } .chapter-card { min-height:96px; } .chapter-card-name { font-size:26px; } }
+@media (max-height: 520px) and (orientation: landscape) { .chapter-cards { grid-template-columns: repeat(2, minmax(0,1fr)); } .chapter-card { min-height:74px; padding:8px 10px; } .chapter-card-art { width:58px; min-width:58px; height:58px; } .chapter-card-name { font-size:22px; } .chapter-card-tag { display:none; } }

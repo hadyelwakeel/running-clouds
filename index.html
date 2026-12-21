@@ -190,6 +190,34 @@
           </div>
         </div>
 
+        <div class="chapter-select" aria-label="Choose chapter">
+          <div class="hero-select-label">
+            <span class="hero-select-line"></span>
+            <span>Choose chapter</span>
+            <span class="hero-select-line"></span>
+          </div>
+          <div class="chapter-cards">
+            <button class="chapter-card selected" type="button" data-chapter="skyway" aria-pressed="true">
+              <span class="chapter-card-art chapter-skyway"></span>
+              <span class="chapter-card-meta">
+                <span class="chapter-card-kicker">Chapter I</span>
+                <span class="chapter-card-name">The Skyway</span>
+                <span class="chapter-card-tag">Golden clouds · 720 m</span>
+              </span>
+              <span class="chapter-card-state" id="skywayState">Unlocked</span>
+            </button>
+            <button class="chapter-card locked" type="button" data-chapter="aswan" aria-pressed="false" id="aswanCard">
+              <span class="chapter-card-art chapter-aswan"></span>
+              <span class="chapter-card-meta">
+                <span class="chapter-card-kicker">Chapter II</span>
+                <span class="chapter-card-name">Aswan</span>
+                <span class="chapter-card-tag">Nile islands · Abu Simbel</span>
+              </span>
+              <span class="chapter-card-state" id="aswanState">Complete Skyway to unlock</span>
+            </button>
+          </div>
+        </div>
+
         <div class="start-actions">
           <button id="startBtn" class="btn btn-primary" type="button">
             <span>Begin the ascent</span>
@@ -294,6 +322,12 @@
         </div>
         <div class="best-line" id="winBest">New personal best</div>
         <div class="card-actions">
+          <button id="nextChapterBtn" class="btn btn-primary hidden" type="button">
+            <span>Next chapter: Aswan</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 12h14M13 6l6 6-6 6" />
+            </svg>
+          </button>
           <button id="againBtn" class="btn btn-primary" type="button">
             <span>Run it again</span>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
