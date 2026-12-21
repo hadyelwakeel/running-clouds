@@ -162,6 +162,13 @@ function getBoyFrontRunTextures() {
     const p = loadTexture(loader, sheetUrl(id, state)).then((tex) => {
       pending.delete(key);
       if (tex) textureCache.set(key, tex);
+      // A sheet that finishes loading becomes the visible runner straight away,
+      // so the billboard never shows as an untextured white quad while it loads.
+      if (tex && id === heroId && !material.map) {
+        material.map = tex;
+        material.needsUpdate = true;
+        syncMeshVisibility();
+      }
       return tex;
     }).catch((err) => {
       pending.delete(key);
@@ -201,7 +208,7 @@ function getBoyFrontRunTextures() {
         material.needsUpdate = true;
       }
       next.repeat.set(FRAME_W, FRAME_H);
-      mesh.visible = visible;
+      syncMeshVisibility();
     }
     currentSheet = state;
     applyFrame(index);
@@ -280,10 +287,16 @@ function getBoyFrontRunTextures() {
     return locked;
   }
 
+  // The billboard must never be shown without a texture: an unloaded map renders
+  // as a solid white square, which is what a slow sheet looked like on mobile.
+  function syncMeshVisibility() {
+    mesh.visible = visible && !!material.map;
+    shadow.visible = visible;
+  }
+
   function setVisible(v) {
     visible = !!v;
-    mesh.visible = visible;
-    shadow.visible = visible;
+    syncMeshVisibility();
   }
 
   function setFacing(sign) {
@@ -382,7 +395,7 @@ function getBoyFrontRunTextures() {
           if (bakkarRunTexture !== tex) { bakkarRunTexture = tex; bakkarRunCtrl = createBakkarRun(tex); }
           if (bakkarRunCtrl) bakkarRunCtrl(dt, speedRatio * 0.75);
           currentSheet = 'run';
-          mesh.visible = visible;
+          syncMeshVisibility();
           mesh.scale.x = Math.abs(mesh.scale.x || 1);
           return;
         }
@@ -400,7 +413,7 @@ function getBoyFrontRunTextures() {
           if (t.image && t.image.width) { t.repeat.set(1, 1); t.offset.set(0, 0); }
           else { t.repeat.set(1, 1); t.offset.set(0, 0); }
           currentSheet = 'boy-front-run';
-          mesh.visible = visible;
+          syncMeshVisibility();
           mesh.scale.x = Math.abs(mesh.scale.x || 1);
           return;
         }
