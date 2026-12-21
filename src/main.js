@@ -19,6 +19,7 @@ const START_Z = 2.6;
 const STORAGE_BEST = 'rc_best_distance_v1';
 const STORAGE_BEST_MOTES = 'rc_best_motes_v1';
 const STORAGE_HERO = 'rc_hero_v1';
+const STORAGE_TOUCH_CONTROLS = 'rc_touch_controls_v1';
 
 // Per-map background music (swap this per map/theme).
 const MAP_MUSIC_SRC = '/audio/map1-funny.mp3';
@@ -58,6 +59,7 @@ function boot() {
   document.body.classList.toggle('is-touch', touchDevice);
   document.body.classList.toggle('is-muted', audio.isMuted());
   document.body.classList.add('is-title');
+  applyTouchControlsSetting();
 
   // ————————————————————————————— Renderer —————————————————————————————
   const app = $('app');
@@ -137,6 +139,7 @@ function boot() {
     settingsMuteBtn: settingsMuteBtn,
     musicVolume: musicVolume,
     ambienceVolume: ambienceVolume,
+    settingsTouchControlsBtn: settingsTouchControlsBtn,
   };
 
   // ————————————————————————————— State —————————————————————————————
@@ -255,6 +258,9 @@ function boot() {
   }
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(resize, 180));
+  if (screen.orientation && screen.orientation.addEventListener) {
+    screen.orientation.addEventListener('change', () => setTimeout(resize, 120));
+  }
   resize();
 
   // ————————————————————————————— Screens & overlays —————————————————————————————
@@ -786,6 +792,16 @@ function boot() {
     e.currentTarget.blur();
     if (state === 'playing') pauseRun();
   });
+  let touchControlsEnabled = storageGet(STORAGE_TOUCH_CONTROLS, '1') !== '0';
+  function applyTouchControlsSetting() {
+    document.body.classList.toggle('hide-touch-controls', !touchControlsEnabled);
+    if (ui.settingsTouchControlsBtn) {
+      ui.settingsTouchControlsBtn.textContent = touchControlsEnabled ? 'On' : 'Off';
+      ui.settingsTouchControlsBtn.setAttribute('aria-pressed', touchControlsEnabled ? 'true' : 'false');
+      ui.settingsTouchControlsBtn.classList.toggle('off', !touchControlsEnabled);
+    }
+  }
+
   function syncSettingsUi() {
     if (ui.settingsMuteBtn) {
       const muted = audio.isMuted();
@@ -795,6 +811,7 @@ function boot() {
     }
     if (ui.musicVolume) ui.musicVolume.value = String(Math.round(MAP_MUSIC_VOLUME * 100));
     if (ui.ambienceVolume) ui.ambienceVolume.value = String(Math.round(MAP_AMBIENCE_VOLUME * 100));
+    applyTouchControlsSetting();
   }
 
   let settingsPrevState = null;
@@ -894,6 +911,14 @@ function boot() {
     const v = Math.max(0, Math.min(100, Number(e.target.value))) / 100;
     audio.setAmbienceTrack(MAP_AMBIENCE_SRC, { volume: v, loop: true });
     if (state === 'playing' && !audio.isMuted()) audio.playAmbienceTrack();
+  });
+
+  ui.settingsTouchControlsBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    touchControlsEnabled = !touchControlsEnabled;
+    storageSet(STORAGE_TOUCH_CONTROLS, touchControlsEnabled ? '1' : '0');
+    applyTouchControlsSetting();
+    audio.click();
   });
 
   // ————————————————————————————— Simulation —————————————————————————————
