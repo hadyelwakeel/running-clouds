@@ -20,6 +20,38 @@ export function createAudio() {
   let ambienceBaseVolume = 0.22;
   let ambienceWanted = false;
 
+  // Looping run SFX (footsteps).
+  let runLoop = null;
+  let runLoopSrc = '';
+  let runLoopWanted = false;
+  let runLoopVolume = 0.35;
+
+  function setRunLoop(src, opts = {}) {
+    runLoopSrc = src || '';
+    runLoopVolume = typeof opts.volume === 'number' ? opts.volume : 0.35;
+    if (!runLoopSrc) { stopRunLoop(); return; }
+    if (!runLoop) { runLoop = new Audio(); runLoop.preload = 'auto'; }
+    const abs = new URL(runLoopSrc, window.location.href).href;
+    if (runLoop.src !== abs) runLoop.src = runLoopSrc;
+    runLoop.loop = true;
+    runLoop.volume = runLoopVolume;
+    runLoop.muted = muted;
+  }
+  function startRunLoop() {
+    if (!runLoop || !runLoopSrc) return;
+    runLoopWanted = true;
+    runLoop.muted = muted;
+    runLoop.volume = runLoopVolume;
+    const p = runLoop.play();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  }
+  function stopRunLoop() {
+    if (!runLoop) { runLoopWanted = false; return; }
+    runLoopWanted = false;
+    runLoop.pause();
+    try { runLoop.currentTime = 0; } catch {}
+  }
+
   // One-shot SFX clips (mp3).
   const sfxCache = new Map();
   function playSfx(src, { volume = 0.8 } = {}) {
@@ -328,6 +360,10 @@ export function createAudio() {
       if (paused) ambienceTrack.pause();
       else if (ambienceWanted) syncAmbienceTrack();
     }
+    if (runLoop) {
+      if (paused) runLoop.pause();
+      else if (runLoopWanted) { const p = runLoop.play(); if (p && p.catch) p.catch(() => {}); }
+    }
   }
 
   function setMuted(value) {
@@ -340,6 +376,7 @@ export function createAudio() {
     ensure();
     if (music) music.muted = muted;
     if (ambienceTrack) ambienceTrack.muted = muted;
+    if (runLoop) runLoop.muted = muted;
     return muted;
   }
 
@@ -487,5 +524,8 @@ export function createAudio() {
     pauseAmbienceTrack,
     stopAmbienceTrack,
     playSfx,
+    setRunLoop,
+    startRunLoop,
+    stopRunLoop,
   };
 }

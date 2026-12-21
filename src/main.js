@@ -29,6 +29,7 @@ const MAP_AMBIENCE_VOLUME = 0.18;
 // Character SFX.
 const BOBO_LAUGH_SRC = '/audio/bobo-laugh.mp3';
 const FALL_LOSE_SRC = '/audio/fall-lose.mp3';
+const RUN_LOOP_SRC = '/audio/run-gravel.mp3';
 
 const $ = (id) => document.getElementById(id);
 
@@ -53,6 +54,7 @@ function boot() {
   const audio = createAudio();
   audio.setMusic(MAP_MUSIC_SRC, { volume: MAP_MUSIC_VOLUME, loop: true });
   audio.setAmbienceTrack(MAP_AMBIENCE_SRC, { volume: MAP_AMBIENCE_VOLUME, loop: true });
+  audio.setRunLoop(RUN_LOOP_SRC, { volume: 0.28 });
   document.body.classList.toggle('is-touch', touchDevice);
   document.body.classList.toggle('is-muted', audio.isMuted());
   document.body.classList.add('is-title');
@@ -449,6 +451,7 @@ function boot() {
     audio.setPaused(false);
     audio.stopMusic();
     audio.stopAmbienceTrack();
+    audio.stopRunLoop();
     resetRunState();
     winRevealTimer = 0;
     setScreen(ui.pauseScreen, false);
@@ -489,6 +492,7 @@ function boot() {
     audio.setPaused(false);
     audio.pauseMusic();
     audio.pauseAmbienceTrack();
+    audio.stopRunLoop();
     audio.win();
     if (selectedHero === 'bobo') {
       audio.playSfx(BOBO_LAUGH_SRC, { volume: 0.6 });
@@ -952,6 +956,7 @@ function boot() {
 
     const flash = 'radial-gradient(circle at 50% 55%, rgba(234,245,255,0.95), rgba(170,206,255,0.4))';
     flashScreen(flash, 0.6, 520);
+    audio.stopRunLoop();
     audio.respawn();
     audio.playSfx(FALL_LOSE_SRC, { volume: 0.75 });
     showToast('The wind lifts you back to solid cloud', '', 2100);
@@ -1303,6 +1308,9 @@ function boot() {
       } else if (player.speed < 0.2) {
         // keep last facing when idle
       }
+
+      const isRunningNow = player.grounded && player.speed > 0.45 && !hero.isLocked();
+      if (isRunningNow) audio.startRunLoop(); else audio.stopRunLoop();
 
       hero.setVisible(invulnerable <= 0 || invulnerable > 1.2 || Math.sin(elapsed * 34) > -0.35);
       hero.update(dt, {
