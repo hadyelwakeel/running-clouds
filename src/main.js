@@ -3,6 +3,7 @@ import { createAtmosphere } from './atmosphere.js';
 import { createWorld, sampleGround, islandSurfaceY, GOAL_DISTANCE, GATE_Z } from './world.js';
 import * as Aswan from './Aswan.js';
 import { createHero, getHeroDefs } from './hero.js';
+import { createRashida } from './rashida.js';
 import { createAudio } from './audio.js';
 import { clamp, damp, dampAngle, formatTime, moveToward, storageGet, storageSet } from './utils.js';
 
@@ -175,6 +176,7 @@ function boot() {
   let selectedHero = heroDefs[storedHero] ? storedHero : 'girl';
   const hero = createHero(selectedHero);
   scene.add(hero.group);
+  const rashida = createRashida(scene, import.meta.env.BASE_URL + 'assets/rashida/');
   // Preload the selected hero first, then the other in the background.
   hero.preloadHero(selectedHero).catch(() => {});
   setTimeout(() => {
@@ -536,6 +538,7 @@ function boot() {
     pressed.clear();
     clearTransientUi();
     resetPlayerToStart();
+    rashida.reset(player.pos.x, player.pos.y, player.pos.z, player.heading);
     shownDistance = -1;
     shownMotes = -1;
     shownProgress = -1;
@@ -1589,12 +1592,13 @@ function boot() {
       simulate(dt);
       // Gameplay auto-follow: when the player is moving and hasn't touched the look controls,
       // gently swing the camera behind their direction of travel (but not when backing toward camera).
+      const camFx = -Math.sin(cam.yaw);
+      const camFz = -Math.cos(cam.yaw);
+      const moveForwardDot = (player.vel.x * camFx + player.vel.z * camFz);
+      const movingBackward = moveForwardDot < -0.15 && player.speed > 0.35;
       if (elapsed - cam.lastLookTime > 1.15 && player.speed > 1.2) {
-        const camFx = -Math.sin(cam.yaw);
-        const camFz = -Math.cos(cam.yaw);
-        const moveForwardDot = (player.vel.x * camFx + player.vel.z * camFz);
         // If moving mostly backward toward camera, keep camera in front so face is visible.
-        if (moveForwardDot > -0.15) {
+        if (!movingBackward) {
           cam.targetYaw = dampAngle(cam.targetYaw, player.heading, 1.5, dt);
         }
       }
@@ -1624,6 +1628,15 @@ function boot() {
       if (ad < Math.PI * 0.35) viewSector = 'back';
       else if (ad > Math.PI * 0.50) viewSector = 'front';
       else viewSector = (yawDiff > 0 ? 'right' : 'left');
+      // When moving backward toward camera, show the face/front views.
+      if (movingBackward) {
+        const side = (typeof moveRight !== 'undefined' ? moveRight : (player.vel.x * Math.cos(cam.yaw) + player.vel.z * (-Math.sin(cam.yaw))));
+        if (Math.abs(side) > 0.55) viewSector = side > 0 ? 'right' : 'left';
+        else viewSector = 'front';
+      } else if (player.speed > 0.35 && moveForwardDot > 0.15) {
+        // Moving forward: keep back-oriented views.
+        if (viewSector === 'front') viewSector = 'back';
+      }
       const frontView = viewSector === 'front';
       // Flip horizontally based on movement relative to camera so body/face turns with direction.
       const camRightX = Math.cos(cam.yaw);
@@ -1650,6 +1663,7 @@ function boot() {
       }, camera);
       if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed); }
       else { world.update(dt, elapsed, player.pos); }
+      rashida.update(dt, player, camera, elapsed);
       updateHud();
     } else if (state === 'title') {
       hero.group.position.copy(player.pos);
@@ -1665,6 +1679,7 @@ function boot() {
       computeFollowCamera(dt, true, false);
       if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(0, elapsed); }
       else { world.update(dt, elapsed, player.pos); }
+      rashida.update(dt, player, camera, elapsed);
     } else if (state === 'paused') {
       // Keep current pose; just billboard to camera.
       const pauseYawDiff = Math.atan2(Math.sin(cam.yaw - player.heading), Math.cos(cam.yaw - player.heading));
@@ -1684,6 +1699,7 @@ function boot() {
       if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed); }
       else { world.update(dt, elapsed, player.pos); }
       computeFollowCamera(dt, false, true);
+      rashida.update(dt, player, camera, elapsed);
       if (winRevealTimer > 0) {
         winRevealTimer -= dt;
         if (winRevealTimer <= 0) showWinScreen();
