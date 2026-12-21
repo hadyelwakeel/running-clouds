@@ -18,35 +18,44 @@ const FRAME_NAMES = [
   'rashida_15_pose_sitting.png',
   'rashida_16_pose_jump.png',
 ];
-
-const WALK = [8, 9, 10, 11]; // 09-12
+const WALK_FRONT = [8, 9, 10, 11]; // 09-12
 const CHEW = 13; // 14
-const SIT = 14; // 15
+const SIT = 14;  // 15
 const JUMP = 15; // 16
 const LOOKBACK = 12; // 13
+const SIDE_LEFT = 2;
+const SIDE_RIGHT = 6;
 
-function damp(a, b, lambda, dt) {
-  return THREE.MathUtils.lerp(a, b, 1 - Math.exp(-lambda * dt));
-}
+function damp(a, b, lambda, dt) { return THREE.MathUtils.lerp(a, b, 1 - Math.exp(-lambda * dt)); }
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function rand(min, max) { return min + Math.random() * (max - min); }
 
 export function createRashida(scene, baseUrl) {
   const loader = new THREE.TextureLoader();
   const textures = FRAME_NAMES.map((name) => {
-    const t = loader.load(baseUrl + name);
+    const t = loader.load(baseUrl + 'rashida/' + name);
     t.colorSpace = THREE.SRGBColorSpace;
     t.minFilter = THREE.LinearFilter;
     t.magFilter = THREE.LinearFilter;
     t.generateMipmaps = false;
-    t.needsUpdate = true;
+    return t;
+  });
+  const backwalk = Array.from({ length: 12 }, (_, i) => {
+    const n = String(i + 1).padStart(2, '0');
+    const t = loader.load(baseUrl + 'rashida-backwalk/rashida_backwalk_' + n + '.png');
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.minFilter = THREE.LinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.generateMipmaps = false;
     return t;
   });
 
   const height = 2.05 * 0.60;
-  const width = height; // square frames
+  const width = height;
   const geo = new THREE.PlaneGeometry(width, height);
   geo.translate(0, height / 2, 0);
   const mat = new THREE.MeshBasicMaterial({
-    map: textures[WALK[0]],
+    map: backwalk[0],
     transparent: true,
     alphaTest: 0.08,
     depthWrite: false,
@@ -58,170 +67,210 @@ export function createRashida(scene, baseUrl) {
   mesh.renderOrder = 6;
   scene.add(mesh);
 
-  // Simple shadow blob
   const shadowGeo = new THREE.CircleGeometry(height * 0.28, 18);
   shadowGeo.rotateX(-Math.PI / 2);
-  const shadowMat = new THREE.MeshBasicMaterial({
-    color: 0x000000,
-    transparent: true,
-    opacity: 0.18,
-    depthWrite: false,
-    toneMapped: false,
-  });
+  const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18, depthWrite: false, toneMapped: false });
   const shadow = new THREE.Mesh(shadowGeo, shadowMat);
   shadow.position.y = 0.01;
   shadow.renderOrder = 2;
   scene.add(shadow);
 
-  const pos = new THREE.Vector3(0, 0, 2.5); // behind player start
+  const pos = new THREE.Vector3(0, 0, 2.5);
   const vel = new THREE.Vector3();
-  let yaw = 0;
+  const target = new THREE.Vector3(0, 0, 2.5);
   let walkClock = 0;
   let walkFrame = 0;
+  let backClock = 0;
+  let backFrame = 0;
   let idleTimer = 0;
   let idleSwitch = 0;
-  let jumpDelay = 0;
-  let wasPlayerGrounded = true;
+  let jumpTimer = 0;
+  let jumpVy = 0;
+  let airY = 0;
   let bob = 0;
   let rock = 0;
+  let mode = 'follow'; // follow | ahead | side | chew | jump
+  let modeTimer = 0;
+  let sideSign = 1;
 
-  function setFrame(idx) {
-    if (mat.map !== textures[idx]) {
-      mat.map = textures[idx];
-      mat.needsUpdate = true;
-    }
+  function setTex(t) { if (mat.map !== t) { mat.map = t; mat.needsUpdate = true; } }
+
+  function pickMode() {
+    const r = Math.random();
+    if (r < 0.34) mode = 'follow';
+    else if (r < 0.52) mode = 'ahead';
+    else if (r < 0.70) { mode = 'side'; sideSign = Math.random() < 0.5 ? -1 : 1; }
+    else if (r < 0.88) mode = 'chew';
+    else mode = 'jump';
+    modeTimer = rand(1.0, 2.4);
+    if (mode === 'jump') { jumpTimer = 0.55; jumpVy = 3.2; }
   }
 
-  function reset(x, y, z, heading = 0) {
-    pos.set(x + Math.sin(heading) * 2.5, y, z + Math.cos(heading) * 2.5);
+  function reset(x, y, z) {
+    pos.set(x, y, z + 2.5);
     vel.set(0, 0, 0);
-    yaw = heading;
-    walkClock = 0;
-    walkFrame = 0;
-    idleTimer = 0;
-    idleSwitch = 0;
-    jumpDelay = 0;
-    wasPlayerGrounded = true;
-    bob = 0;
-    rock = 0;
+    target.copy(pos);
+    walkClock = 0; walkFrame = 0; backClock = 0; backFrame = 0;
+    idleTimer = 0; idleSwitch = 0; jumpTimer = 0; jumpVy = 0; airY = 0;
+    bob = 0; rock = 0; mode = 'follow'; modeTimer = 1.2; sideSign = 1;
     mesh.position.copy(pos);
     shadow.position.set(pos.x, 0.01, pos.z);
   }
 
   function update(dt, player, camera, elapsed) {
-    // Behind the boy relative to camera view (always stays behind his body on screen/world).
-    const behindDist = 2.5;
-    const camToPlayerX = player.pos.x - camera.position.x;
-    const camToPlayerZ = player.pos.z - camera.position.z;
-    const len = Math.hypot(camToPlayerX, camToPlayerZ) || 1;
-    const bx = camToPlayerX / len;
-    const bz = camToPlayerZ / len;
-    const targetX = player.pos.x + bx * behindDist;
-    const targetZ = player.pos.z + bz * behindDist;
+    modeTimer -= dt;
+    if (modeTimer <= 0) pickMode();
 
-    // delayed follow (slower/comedic, not glued)
-    pos.x = damp(pos.x, targetX, 2.2, dt);
-    pos.z = damp(pos.z, targetZ, 2.2, dt);
+    // Desired target around player (free but within radius)
+    const toPlayer = new THREE.Vector3().subVectors(player.pos, pos);
+    const distToPlayer = toPlayer.length();
 
-    // ground following: keep on local ground-ish by following player's y smoothly
-    const targetY = player.pos.y;
-    pos.y = damp(pos.y, targetY, 6.0, dt);
+    // hard leash
+    const maxDist = 6.0;
+    const minDist = 1.15; // avoid overlapping player
+    let tx = pos.x, tz = pos.z;
+    const heading = player.heading || 0;
+    const hx = Math.sin(heading), hz = Math.cos(heading);
+    const rx = Math.cos(heading), rz = -Math.sin(heading); // right
 
-    // movement amount
-    const dx = targetX - pos.x;
-    const dz = targetZ - pos.z;
-    const dist = Math.hypot(dx, dz);
-    const speed = Math.hypot(player.vel.x, player.vel.z);
-    const moving = speed > 0.35 || dist > 0.18;
-
-    // face same direction as movement/player
-    const faceAngle = Math.atan2(player.pos.x - pos.x, player.pos.z - pos.z);
-    if (moving) yaw = dampAngle(yaw, player.heading, 5.5, dt);
-    else yaw = dampAngle(yaw, faceAngle, 3.0, dt);
-
-    // jump reaction: when player jumps (leaves ground), trigger delayed hop pose
-    if (wasPlayerGrounded && !player.grounded) {
-      jumpDelay = 0.18; // slight delay
+    if (distToPlayer > maxDist) {
+      mode = 'follow';
+      modeTimer = 0.6;
     }
-    wasPlayerGrounded = player.grounded;
-    if (jumpDelay > 0) jumpDelay = Math.max(0, jumpDelay - dt);
 
-    const jumping = jumpDelay > 0 || (!player.grounded && Math.abs(player.pos.y - pos.y) > 0.25);
+    if (mode === 'follow') {
+      tx = player.pos.x + hx * 2.2;
+      tz = player.pos.z + hz * 2.2;
+    } else if (mode === 'ahead') {
+      tx = player.pos.x - hx * 1.8 + rx * sideSign * 0.6;
+      tz = player.pos.z - hz * 1.8 + rz * sideSign * 0.6;
+    } else if (mode === 'side') {
+      tx = player.pos.x + rx * sideSign * 2.2 + hx * 0.6;
+      tz = player.pos.z + rz * sideSign * 2.2 + hz * 0.6;
+    } else if (mode === 'chew') {
+      tx = pos.x; tz = pos.z; // stay
+    } else if (mode === 'jump') {
+      tx = player.pos.x + hx * 1.8;
+      tz = player.pos.z + hz * 1.8;
+    }
+
+    // keep target within radius of player
+    const dxp = tx - player.pos.x;
+    const dzp = tz - player.pos.z;
+    const d = Math.hypot(dxp, dzp) || 1;
+    if (d > maxDist - 0.2) { tx = player.pos.x + (dxp / d) * (maxDist - 0.2); tz = player.pos.z + (dzp / d) * (maxDist - 0.2); }
+
+    // avoid getting too close to player
+    const nearDx = tx - player.pos.x, nearDz = tz - player.pos.z;
+    const nearD = Math.hypot(nearDx, nearDz) || 1;
+    if (nearD < minDist) { tx = player.pos.x + (nearDx / nearD) * minDist; tz = player.pos.z + (nearDz / nearD) * minDist; }
+
+    target.set(tx, player.pos.y, tz);
+
+    // movement
+    const toTarget = new THREE.Vector3().subVectors(target, pos);
+    toTarget.y = 0;
+    const distToTarget = toTarget.length();
+    const playerSpeed = Math.hypot(player.vel.x, player.vel.z);
+    let moveSpeed = 0;
+    const shouldMove = mode !== 'chew' && distToTarget > 0.12;
+    if (shouldMove) {
+      const urgency = distToPlayer > 4.5 ? 1.8 : distToPlayer > 3.0 ? 1.2 : 0.9;
+      moveSpeed = clamp(distToTarget * 1.8, 0.8, 4.2) * urgency;
+      if (mode === 'ahead') moveSpeed = Math.max(moveSpeed, 2.2);
+      if (playerSpeed < 0.2 && mode === 'follow') moveSpeed = Math.min(moveSpeed, 1.2);
+      toTarget.normalize();
+      pos.x += toTarget.x * moveSpeed * dt;
+      pos.z += toTarget.z * moveSpeed * dt;
+      vel.x = toTarget.x * moveSpeed;
+      vel.z = toTarget.z * moveSpeed;
+    } else {
+      vel.x = damp(vel.x, 0, 8, dt);
+      vel.z = damp(vel.z, 0, 8, dt);
+    }
+
+    // ground / jump
+    pos.y = damp(pos.y, player.pos.y, 6.0, dt);
+    if (jumpTimer > 0) {
+      jumpTimer -= dt;
+      jumpVy -= 10 * dt;
+      airY = Math.max(0, airY + jumpVy * dt);
+      if (airY <= 0 && jumpVy < 0) { airY = 0; jumpVy = 0; jumpTimer = 0; if (mode === 'jump') { mode = 'follow'; modeTimer = rand(0.8, 1.6); } }
+    } else {
+      airY = damp(airY, 0, 10, dt);
+    }
+
+    // direction for frames based on Rashida own movement
+    const mvx = vel.x; const mvz = vel.z;
+    const moving = Math.hypot(mvx, mvz) > 0.15;
+    const toCamX = camera.position.x - pos.x;
+    const toCamZ = camera.position.z - pos.z;
+    const camLen = Math.hypot(toCamX, toCamZ) || 1;
+    const camDirX = toCamX / camLen; const camDirZ = toCamZ / camLen; // toward camera
+    const awayFromCam = -(mvx * camDirX + mvz * camDirZ); // positive = moving away from camera
+    const sideDot = mvx * (-camDirZ) + mvz * (camDirX); // right relative to camera
 
     // choose frame
-    if (jumping) {
-      setFrame(JUMP);
-      walkClock = 0;
-    } else if (moving) {
-      walkClock += dt;
-      const frameDur = 1 / 4; // 4 fps
-      while (walkClock >= frameDur) { walkClock -= frameDur; walkFrame = (walkFrame + 1) % WALK.length; }
-      setFrame(WALK[walkFrame]);
-      idleTimer = 0;
-    } else {
+    if (airY > 0.05 || jumpTimer > 0.1) {
+      setTex(textures[JUMP]);
+    } else if (!moving) {
       idleTimer += dt;
-      if (idleTimer > 2.2) {
+      if (mode === 'chew' || idleTimer > 1.2) {
         idleSwitch += dt;
         const useSit = (Math.floor(idleSwitch / 3.5) % 2) === 1;
-        setFrame(useSit ? SIT : CHEW);
+        setTex(textures[useSit ? SIT : CHEW]);
       } else {
-        setFrame(LOOKBACK);
+        setTex(textures[LOOKBACK]);
       }
-      walkClock = 0;
-      walkFrame = 0;
+      walkClock = 0; backClock = 0;
+    } else if (Math.abs(sideDot) > Math.abs(awayFromCam) * 1.15 && Math.abs(sideDot) > 0.05) {
+      // sideways
+      setTex(textures[sideDot > 0 ? SIDE_RIGHT : SIDE_LEFT]);
+      walkClock = 0; backClock = 0;
+      idleTimer = 0;
+    } else if (awayFromCam > 0.02) {
+      // moving away from camera: backwalk frames
+      backClock += dt;
+      const frameDur = 1 / 5;
+      while (backClock >= frameDur) { backClock -= frameDur; backFrame = (backFrame + 1) % backwalk.length; }
+      setTex(backwalk[backFrame]);
+      walkClock = 0; idleTimer = 0;
+    } else {
+      // moving toward camera: front walk frames
+      walkClock += dt;
+      const frameDur = 1 / 5;
+      while (walkClock >= frameDur) { walkClock -= frameDur; walkFrame = (walkFrame + 1) % WALK_FRONT.length; }
+      setTex(textures[WALK_FRONT[walkFrame]]);
+      backClock = 0; idleTimer = 0;
     }
 
-    // comedic rock/bob
-    if (moving && !jumping) {
-      bob = Math.sin(elapsed * 7.5) * 0.035;
-      rock = Math.sin(elapsed * 4.2) * 0.06;
+    // comedic motion
+    if (moving && airY <= 0.05) {
+      bob = Math.sin(elapsed * 8.5) * 0.035;
+      rock = Math.sin(elapsed * 4.6) * 0.06;
     } else {
       bob = damp(bob, 0, 6, dt);
       rock = damp(rock, 0, 6, dt);
     }
 
-    mesh.position.set(pos.x, pos.y + Math.max(0, bob), pos.z);
-    mesh.rotation.set(0, 0, rock);
-    shadow.position.set(pos.x, (player.grounded ? player.pos.y : pos.y) + 0.01, pos.z);
-    shadow.material.opacity = jumping ? 0.10 : 0.18;
-    shadow.scale.setScalar(jumping ? 0.85 : 1);
+    mesh.position.set(pos.x, pos.y + airY + Math.max(0, bob), pos.z);
+    shadow.position.set(pos.x, player.pos.y + 0.01, pos.z);
+    shadow.material.opacity = airY > 0.05 ? 0.10 : 0.18;
+    shadow.scale.setScalar(airY > 0.05 ? 0.85 : 1);
 
-    // billboard to camera
-    mesh.quaternion.setFromEuler(new THREE.Euler(0, 0, rock));
+    // billboard
+    mesh.position.y = pos.y + airY + Math.max(0, bob);
+    mesh.quaternion.identity();
     mesh.lookAt(camera.position.x, mesh.position.y + height * 0.45, camera.position.z);
-    // reapply rock after lookAt
     mesh.rotateZ(rock);
-
-    // face same movement side as player (mirror)
-    const camRightX = Math.cos((camera.userData?.yaw) || 0);
-    // approximate camera yaw from camera quaternion not stored; use look direction
-    const toCamX = camera.position.x - mesh.position.x;
-    const toCamZ = camera.position.z - mesh.position.z;
-    const camYaw = Math.atan2(toCamX, toCamZ);
-    const rightX = Math.cos(camYaw);
-    const rightZ = -Math.sin(camYaw);
-    const moveRight = (player.vel.x * rightX + player.vel.z * rightZ);
-    if (Math.abs(moveRight) > 0.12) mesh.scale.x = moveRight > 0 ? -1 : 1;
-    else if (moving) mesh.scale.x = Math.sin(player.heading - camYaw) > 0 ? -1 : 1;
-  }
-
-  function dampAngle(a, b, lambda, dt) {
-    const twoPi = Math.PI * 2;
-    let diff = (b - a) % twoPi;
-    if (diff > Math.PI) diff -= twoPi;
-    if (diff < -Math.PI) diff += twoPi;
-    return a + diff * (1 - Math.exp(-lambda * dt));
   }
 
   function dispose() {
-    scene.remove(mesh);
-    scene.remove(shadow);
-    geo.dispose();
-    mat.dispose();
-    shadowGeo.dispose();
-    shadowMat.dispose();
+    scene.remove(mesh); scene.remove(shadow);
+    geo.dispose(); mat.dispose(); shadowGeo.dispose(); shadowMat.dispose();
     textures.forEach((t) => t.dispose());
+    backwalk.forEach((t) => t.dispose());
   }
 
-  return { mesh, shadow, reset, update, dispose, textures };
+  return { mesh, shadow, reset, update, dispose };
 }

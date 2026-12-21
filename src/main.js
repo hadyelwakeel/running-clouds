@@ -176,7 +176,7 @@ function boot() {
   let selectedHero = heroDefs[storedHero] ? storedHero : 'girl';
   const hero = createHero(selectedHero);
   scene.add(hero.group);
-  const rashida = createRashida(scene, import.meta.env.BASE_URL + 'assets/rashida/');
+  const rashida = createRashida(scene, import.meta.env.BASE_URL + 'assets/');
   // Preload the selected hero first, then the other in the background.
   hero.preloadHero(selectedHero).catch(() => {});
   setTimeout(() => {

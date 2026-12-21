@@ -70,6 +70,25 @@ export function createHero(initialId = 'girl') {
   // Display height in world units. 2.0 fits the existing camera focus (pos.y+1.25)
   // and collision body while keeping the character readable.
   const DISPLAY_HEIGHT = 2.05;
+
+// Optional front-run sequence (boy facing camera). Loaded once.
+let boyFrontRunTextures = null;
+let boyFrontRunFrame = 0;
+let boyFrontRunClock = 0;
+function getBoyFrontRunTextures() {
+  if (boyFrontRunTextures) return boyFrontRunTextures;
+  const loader = new THREE.TextureLoader();
+  boyFrontRunTextures = Array.from({ length: 8 }, (_, i) => {
+    const n = String(i + 1).padStart(2, '0');
+    const t = loader.load((import.meta.env.BASE_URL || '/') + 'assets/boy-frontrun/boy_frontrun_' + n + '.png');
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.minFilter = THREE.LinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.generateMipmaps = false;
+    return t;
+  });
+  return boyFrontRunTextures;
+}
   const DISPLAY_WIDTH = DISPLAY_HEIGHT * (3 / 4);
 
   const geometry = new THREE.PlaneGeometry(DISPLAY_WIDTH, DISPLAY_HEIGHT);
@@ -370,6 +389,21 @@ export function createHero(initialId = 'girl') {
       }
 
       if (frontView) {
+        // For the boy (Sofi/girl), use dedicated front-run sequence when moving backward/facing camera.
+        if (heroId === 'girl') {
+          const seq = getBoyFrontRunTextures();
+          boyFrontRunClock += dt;
+          const frameDur = 1 / Math.max(6, 10 * Math.max(0.35, speedRatio));
+          while (boyFrontRunClock >= frameDur) { boyFrontRunClock -= frameDur; boyFrontRunFrame = (boyFrontRunFrame + 1) % seq.length; }
+          const t = seq[boyFrontRunFrame];
+          if (material.map !== t) { material.map = t; material.needsUpdate = true; }
+          if (t.image && t.image.width) { t.repeat.set(1, 1); t.offset.set(0, 0); }
+          else { t.repeat.set(1, 1); t.offset.set(0, 0); }
+          currentSheet = 'boy-front-run';
+          mesh.visible = visible;
+          mesh.scale.x = Math.abs(mesh.scale.x || 1);
+          return;
+        }
         if (currentSheet !== 'win') { setSheet('win', 0); frameClock = 0; }
         frameClock += dt;
         const frameDur = 1 / 8;
