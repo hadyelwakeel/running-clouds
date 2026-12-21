@@ -342,7 +342,7 @@ export function createHero(initialId = 'girl') {
         if (viewSector === 'front') {
           if (currentSheet !== 'run-front') { setSheet('run-front', 0); frameClock = 0; }
           frameClock += dt;
-          const frameDur = 1 / 16;
+          const frameDur = 1 / 12;
           while (frameClock >= frameDur) { frameClock -= frameDur; applyFrame((frameIndex + 1) % FRAME_COUNT); }
           mesh.scale.x = Math.abs(mesh.scale.x || 1);
           return;
@@ -350,7 +350,7 @@ export function createHero(initialId = 'girl') {
         if (viewSector === 'right' || viewSector === 'left') {
           if (currentSheet !== 'run-right') { setSheet('run-right', 0); frameClock = 0; }
           frameClock += dt;
-          const frameDur = 1 / 16;
+          const frameDur = 1 / 12;
           while (frameClock >= frameDur) { frameClock -= frameDur; applyFrame((frameIndex + 1) % FRAME_COUNT); }
           mesh.scale.x = viewSector === 'left' ? -Math.abs(mesh.scale.x || 1) : Math.abs(mesh.scale.x || 1);
           return;
@@ -361,7 +361,7 @@ export function createHero(initialId = 'girl') {
           if (material.map !== tex) { material.map = tex; material.needsUpdate = true; }
           tex.repeat.set(FRAME_W, FRAME_H);
           if (bakkarRunTexture !== tex) { bakkarRunTexture = tex; bakkarRunCtrl = createBakkarRun(tex); }
-          if (bakkarRunCtrl) bakkarRunCtrl(dt, speedRatio);
+          if (bakkarRunCtrl) bakkarRunCtrl(dt, speedRatio * 0.75);
           currentSheet = 'run';
           mesh.visible = visible;
           mesh.scale.x = Math.abs(mesh.scale.x || 1);
