@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createAtmosphere } from './atmosphere.js';
 import { createWorld, sampleGround, islandSurfaceY, GOAL_DISTANCE, GATE_Z } from './world.js';
 import * as Aswan from './Aswan.js';
-import * as Cairo from './Cairo.js';
+import * as Giza from './Giza.js';
 import { createHero, getHeroDefs } from './hero.js';
 import { createRashida } from './rashida.js';
 import { createAudio } from './audio.js';
@@ -26,8 +26,8 @@ const STORAGE_TOUCH_CONTROLS = 'rc_touch_controls_v1';
 const STORAGE_CHAPTER = 'rc_chapter_v1';
 const STORAGE_ASWAN_BEST = 'rc_aswan_best_distance_v1';
 const STORAGE_ASWAN_BEST_MOTES = 'rc_aswan_best_motes_v1';
-const STORAGE_CAIRO_BEST = 'rc_cairo_best_distance_v1';
-const STORAGE_CAIRO_BEST_MOTES = 'rc_cairo_best_motes_v1';
+const STORAGE_GIZA_BEST = 'rc_giza_best_distance_v1';
+const STORAGE_GIZA_BEST_MOTES = 'rc_giza_best_motes_v1';
 
 // Per-map background music (swap this per map/theme).
 const MAP_MUSIC_SRC = '/audio/map1-funny.mp3';
@@ -94,7 +94,7 @@ function boot() {
   world.group = world.group || scene; // skyway world adds directly to scene
   const savedChapter = storageGet(STORAGE_CHAPTER, 'skyway');
   let chapter =
-    (savedChapter === 'cairo' && Cairo.isCairoUnlocked()) ? 'cairo' :
+    (savedChapter === 'cairo' && Giza.isCairoUnlocked()) ? 'cairo' :
     (savedChapter === 'aswan' && Aswan.isAswanUnlocked()) ? 'aswan' : 'skyway';
   let aswanLevel = null;
   let aswanRun = null;
@@ -104,19 +104,19 @@ function boot() {
   let aswanMotesCollected = 0;
   let aswanGate = null;
   let aswanFinishArmed = false;
-  let cairoLevel = null;
-  let cairoRun = null;
-  let cairoLoadToken = 0;
-  let cairoMoteGroup = null;
-  let cairoMoteMeshes = [];
-  let cairoMotesCollected = 0;
-  let cairoGate = null;
-  let cairoFinishArmed = false;
+  let gizaLevel = null;
+  let gizaRun = null;
+  let gizaLoadToken = 0;
+  let gizaMoteGroup = null;
+  let gizaMoteMeshes = [];
+  let gizaMotesCollected = 0;
+  let gizaGate = null;
+  let gizaFinishArmed = false;
 
-  function chapterLength() { return chapter === 'cairo' ? Cairo.length : chapter === 'aswan' ? Aswan.length : GOAL_DISTANCE; }
-  function chapterGoalZ() { return chapter === 'cairo' ? -Cairo.length : chapter === 'aswan' ? -Aswan.length : GATE_Z; }
-  function chapterTotalMotes() { return chapter === 'cairo' ? Cairo.motes.length : chapter === 'aswan' ? Aswan.motes.length : world.totalMotes; }
-  function chapterCollected() { return chapter === 'cairo' ? cairoMotesCollected : chapter === 'aswan' ? aswanMotesCollected : motesCollected; }
+  function chapterLength() { return chapter === 'cairo' ? Giza.length : chapter === 'aswan' ? Aswan.length : GOAL_DISTANCE; }
+  function chapterGoalZ() { return chapter === 'cairo' ? -Giza.length : chapter === 'aswan' ? -Aswan.length : GATE_Z; }
+  function chapterTotalMotes() { return chapter === 'cairo' ? Giza.motes.length : chapter === 'aswan' ? Aswan.motes.length : world.totalMotes; }
+  function chapterCollected() { return chapter === 'cairo' ? gizaMotesCollected : chapter === 'aswan' ? aswanMotesCollected : motesCollected; }
 
   function currentMusic() {
     if (chapter === 'aswan' && selectedHero === 'bakkar') {
@@ -205,66 +205,66 @@ function boot() {
   }
 
 
-  function makeCairoMoteVisuals() {
-    if (cairoMoteGroup) { scene.remove(cairoMoteGroup); cairoMoteGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); }
-    cairoMoteGroup = new THREE.Group();
-    cairoMoteGroup.name = 'cairo-motes';
-    cairoMoteMeshes = [];
+  function makeGizaMoteVisuals() {
+    if (gizaMoteGroup) { scene.remove(gizaMoteGroup); gizaMoteGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); }
+    gizaMoteGroup = new THREE.Group();
+    gizaMoteGroup.name = 'giza-motes';
+    gizaMoteMeshes = [];
     const geom = new THREE.OctahedronGeometry(0.34, 0);
     const mat = new THREE.MeshStandardMaterial({ color: 0xffd37a, emissive: 0xffb84d, emissiveIntensity: 1.6, roughness: 0.35, metalness: 0.1 });
-    for (const m of Cairo.motes) {
+    for (const m of Giza.motes) {
       const g = new THREE.Mesh(geom, mat.clone());
       g.position.set(m.x, m.y, m.z);
       g.userData.id = m.id;
       g.userData.baseY = m.y;
       g.userData.phase = m.id * 0.37;
-      cairoMoteGroup.add(g);
-      cairoMoteMeshes.push(g);
+      gizaMoteGroup.add(g);
+      gizaMoteMeshes.push(g);
     }
-    cairoMoteGroup.visible = chapter === 'cairo';
-    scene.add(cairoMoteGroup);
+    gizaMoteGroup.visible = chapter === 'cairo';
+    scene.add(gizaMoteGroup);
   }
 
-  function resetCairoRunState() {
-    cairoRun = Cairo.newCairoRun();
-    cairoMotesCollected = 0;
-    cairoFinishArmed = false;
-    for (const g of cairoMoteMeshes) g.visible = true;
+  function resetGizaRunState() {
+    gizaRun = Giza.newCairoRun();
+    gizaMotesCollected = 0;
+    gizaFinishArmed = false;
+    for (const g of gizaMoteMeshes) g.visible = true;
   }
 
-  function collectCairoMotesNear(px, py, pz) {
-    if (!cairoRun) return;
+  function collectGizaMotesNear(px, py, pz) {
+    if (!gizaRun) return;
     let got = 0;
-    for (const g of cairoMoteMeshes) {
+    for (const g of gizaMoteMeshes) {
       if (!g.visible) continue;
       const dx = g.position.x - px;
       const dy = (g.position.y + 0.2) - py;
       const dz = g.position.z - pz;
       if ((dx * dx + dy * dy + dz * dz) < (1.35 * 1.35)) {
-        if (cairoRun.collect(g.userData.id)) {
+        if (gizaRun.collect(g.userData.id)) {
           g.visible = false;
-          cairoMotesCollected = cairoRun.score;
+          gizaMotesCollected = gizaRun.score;
           got++;
           audio.collect();
         }
       }
     }
     if (got > 0) {
-      ui.moteNow.textContent = String(cairoMotesCollected);
+      ui.moteNow.textContent = String(gizaMotesCollected);
       ui.motesCard.classList.remove('pop');
       void ui.motesCard.offsetWidth;
       ui.motesCard.classList.add('pop');
-      if (cairoMotesCollected === Cairo.motes.length) showToast('All sun motes! The pyramids glow.', 'gold', 2200);
+      if (gizaMotesCollected === Giza.motes.length) showToast('All sun motes! The pyramids glow.', 'gold', 2200);
       else showToast(`+${got} sun mote${got > 1 ? 's' : ''}`, 'gold', 900);
     }
   }
 
-  function cairoGroundAt(x, z, margin = EDGE_MARGIN) {
+  function gizaGroundAt(x, z, margin = EDGE_MARGIN) {
     const d = -z;
-    if (d < -20 || d > Cairo.length + 20) return null;
+    if (d < -20 || d > Giza.length + 20) return null;
     const idx = Math.floor(d / 20);
-    for (let i = Math.max(0, idx - 1); i <= Math.min(Cairo.platforms.length - 1, idx + 1); i++) {
-      const p = Cairo.platforms[i];
+    for (let i = Math.max(0, idx - 1); i <= Math.min(Giza.platforms.length - 1, idx + 1); i++) {
+      const p = Giza.platforms[i];
       if (d >= p.start - margin && d <= p.end + margin && Math.abs(x - p.x) <= p.halfWidth + margin) {
         return { y: p.height, island: { index: i, cx: p.x, cz: -(p.start + p.end) / 2, radius: (p.end - p.start) / 2, surfaceY: p.height } };
       }
@@ -323,8 +323,8 @@ function boot() {
     chapterCards: Array.from(document.querySelectorAll('.chapter-card[data-chapter]')),
     aswanCard: aswanCard,
     aswanState: aswanState,
-    cairoCard: $('cairoCard'),
-    cairoState: $('cairoState'),
+    gizaCard: $('cairoCard'),
+    gizaState: $('cairoState'),
     nextChapterBtn: nextChapterBtn,
     chapterName: null,
     homeBtn: homeBtn,
@@ -510,7 +510,7 @@ function boot() {
   }
 
   function bestKeysFor(ch) {
-    if (ch === 'cairo') return { d: STORAGE_CAIRO_BEST, m: STORAGE_CAIRO_BEST_MOTES };
+    if (ch === 'cairo') return { d: STORAGE_GIZA_BEST, m: STORAGE_GIZA_BEST_MOTES };
     if (ch === 'aswan') return { d: STORAGE_ASWAN_BEST, m: STORAGE_ASWAN_BEST_MOTES };
     return { d: STORAGE_BEST, m: STORAGE_BEST_MOTES };
   }
@@ -524,11 +524,11 @@ function boot() {
   }
   function syncChapterUi() {
     const aswanUnlocked = Aswan.isAswanUnlocked();
-    const cairoUnlocked = Cairo.isCairoUnlocked() || aswanUnlocked && (parseInt(storageGet(STORAGE_ASWAN_BEST, '0'), 10) || 0) >= Aswan.length;
-    if (cairoUnlocked && !Cairo.isCairoUnlocked()) { try { Cairo.onCairoVictory(); } catch {} }
+    const cairoUnlocked = Giza.isCairoUnlocked() || aswanUnlocked && (parseInt(storageGet(STORAGE_ASWAN_BEST, '0'), 10) || 0) >= Aswan.length;
+    if (cairoUnlocked && !Giza.isCairoUnlocked()) { try { Giza.onCairoVictory(); } catch {} }
     for (const card of ui.chapterCards) {
       const ch = card.dataset.chapter;
-      const locked = (ch === 'aswan' && !aswanUnlocked) || (ch === 'cairo' && !Cairo.isCairoUnlocked());
+      const locked = (ch === 'aswan' && !aswanUnlocked) || (ch === 'cairo' && !Giza.isCairoUnlocked());
       const selected = ch === chapter;
       card.classList.toggle('locked', locked);
       card.classList.toggle('selected', selected);
@@ -536,11 +536,11 @@ function boot() {
       card.setAttribute('aria-disabled', locked ? 'true' : 'false');
     }
     if (ui.aswanState) ui.aswanState.textContent = aswanUnlocked ? 'Unlocked' : 'Complete Skyway to unlock';
-    if (ui.cairoState) ui.cairoState.textContent = Cairo.isCairoUnlocked() ? 'Unlocked' : 'Complete Aswan to unlock';
+    if (ui.gizaState) ui.gizaState.textContent = Giza.isCairoUnlocked() ? 'Unlocked' : 'Complete Aswan to unlock';
     if (ui.nextChapterBtn) {
-      const showNext = (chapter === 'skyway' && aswanUnlocked) || (chapter === 'aswan' && Cairo.isCairoUnlocked());
+      const showNext = (chapter === 'skyway' && aswanUnlocked) || (chapter === 'aswan' && Giza.isCairoUnlocked());
       ui.nextChapterBtn.classList.toggle('hidden', !showNext);
-      const nextLabel = chapter === 'aswan' ? 'Next chapter: Cairo' : 'Next chapter: Aswan';
+      const nextLabel = chapter === 'aswan' ? 'Next chapter: Giza' : 'Next chapter: Aswan';
       const span = ui.nextChapterBtn.querySelector('span');
       if (span) span.textContent = nextLabel;
     }
@@ -586,7 +586,7 @@ function boot() {
   // ————————————————————————————— Run lifecycle —————————————————————————————
   function resetPlayerToStart() {
     if (chapter === 'aswan' || chapter === 'cairo') {
-      const startPlat = chapter === 'cairo' ? Cairo.platforms[0] : Aswan.platforms[0];
+      const startPlat = chapter === 'cairo' ? Giza.platforms[0] : Aswan.platforms[0];
       const sx = startPlat.x;
       const sz = 0;
       const sy = 0;
@@ -636,7 +636,7 @@ function boot() {
     world.resetHazards();
     motesCollected = 0;
     if (chapter === 'aswan') resetAswanRunState();
-    if (chapter === 'cairo') resetCairoRunState();
+    if (chapter === 'cairo') resetGizaRunState();
     maxDistance = 0;
     streak = 0;
     streakTimer = 0;
@@ -684,26 +684,26 @@ function boot() {
     }
   }
 
-  function disposeCairoLevel() {
-    if (cairoLevel && typeof cairoLevel.dispose === 'function') {
-      try { cairoLevel.dispose(); } catch (e) { console.warn('Cairo dispose failed', e); }
+  function disposeGizaLevel() {
+    if (gizaLevel && typeof gizaLevel.dispose === 'function') {
+      try { gizaLevel.dispose(); } catch (e) { console.warn('Giza dispose failed', e); }
     }
-    cairoLevel = null;
-    if (cairoMoteGroup) {
-      scene.remove(cairoMoteGroup);
-      cairoMoteGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
-      cairoMoteGroup = null;
-      cairoMoteMeshes = [];
+    gizaLevel = null;
+    if (gizaMoteGroup) {
+      scene.remove(gizaMoteGroup);
+      gizaMoteGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
+      gizaMoteGroup = null;
+      gizaMoteMeshes = [];
     }
   }
 
   function applyChapterVisuals() {
     const isAswan = chapter === 'aswan' && !!aswanLevel;
-    const isCairo = chapter === 'cairo' && !!cairoLevel;
-    if (world.root) world.root.visible = !(isAswan || isCairo);
+    const isGiza = chapter === 'cairo' && !!gizaLevel;
+    if (world.root) world.root.visible = !(isAswan || isGiza);
     if (aswanMoteGroup) aswanMoteGroup.visible = isAswan;
-    if (cairoMoteGroup) cairoMoteGroup.visible = isCairo;
-    if (!isAswan && !isCairo) {
+    if (gizaMoteGroup) gizaMoteGroup.visible = isGiza;
+    if (!isAswan && !isGiza) {
       scene.background = new THREE.Color(0x9ac6ff);
       scene.fog = new THREE.FogExp2(0xbfd9ff, 0.0062);
     }
@@ -733,26 +733,26 @@ function boot() {
     }
   }
 
-  async function loadCairoChapter() {
-    const token = ++cairoLoadToken;
-    if (cairoLevel) { applyChapterVisuals(); return true; }
+  async function loadGizaChapter() {
+    const token = ++gizaLoadToken;
+    if (gizaLevel) { applyChapterVisuals(); return true; }
     try {
-      showToast('Loading Cairo...', 'gold', 1200);
-      const level = await Cairo.createCairo(scene, import.meta.env.BASE_URL + 'cairo/');
-      if (token !== cairoLoadToken) { try { level.dispose(); } catch {} return false; }
+      showToast('Loading Giza...', 'gold', 1200);
+      const level = await Giza.createCairo(scene, import.meta.env.BASE_URL + 'cairo/');
+      if (token !== gizaLoadToken) { try { level.dispose(); } catch {} return false; }
       if (chapter !== 'cairo') { try { level.dispose(); } catch {} return false; }
-      cairoLevel = level;
-      makeCairoMoteVisuals();
-      resetCairoRunState();
+      gizaLevel = level;
+      makeGizaMoteVisuals();
+      resetGizaRunState();
       applyChapterVisuals();
       return true;
     } catch (err) {
-      console.error('Failed to load Cairo:', err);
+      console.error('Failed to load Giza:', err);
       chapter = 'aswan';
       storageSet(STORAGE_CHAPTER, 'aswan');
       applyChapterVisuals();
       syncChapterUi();
-      showToast('Cairo failed to load. Tap Cairo to retry.', 'warn', 3200);
+      showToast('Giza failed to load. Tap Giza to retry.', 'warn', 3200);
       return false;
     }
   }
@@ -763,8 +763,8 @@ function boot() {
       syncChapterUi();
       return false;
     }
-    if (next === 'cairo' && !Cairo.isCairoUnlocked()) {
-      showToast('Complete Aswan to unlock Cairo.', 'warn', 2200);
+    if (next === 'cairo' && !Giza.isCairoUnlocked()) {
+      showToast('Complete Aswan to unlock Giza.', 'warn', 2200);
       syncChapterUi();
       return false;
     }
@@ -774,11 +774,11 @@ function boot() {
       const ok = await loadAswanChapter();
       if (!ok) return false;
     } else if (chapter === 'cairo') {
-      const ok = await loadCairoChapter();
+      const ok = await loadGizaChapter();
       if (!ok) return false;
     } else {
       aswanLoadToken++; // invalidate stale loads
-      cairoLoadToken++;
+      gizaLoadToken++;
     }
     applyChapterVisuals();
     resetRunState();
@@ -793,8 +793,8 @@ function boot() {
       const ok = await loadAswanChapter();
       if (!ok) return;
     }
-    if (chapter === 'cairo' && !cairoLevel) {
-      const ok = await loadCairoChapter();
+    if (chapter === 'cairo' && !gizaLevel) {
+      const ok = await loadGizaChapter();
       if (!ok) return;
     }
     setScreen(ui.settingsScreen, false);
@@ -868,7 +868,7 @@ function boot() {
   function triggerWin() {
     if (state !== 'playing') return;
     maxDistance = chapterLength();
-    const g = (chapter === 'cairo') ? cairoGroundAt(player.pos.x, player.pos.z, 0.28) : (chapter === 'aswan') ? aswanGroundAt(player.pos.x, player.pos.z, 0.28) : sampleGround(world.islands, player.pos.x, player.pos.z, 0.28);
+    const g = (chapter === 'cairo') ? gizaGroundAt(player.pos.x, player.pos.z, 0.28) : (chapter === 'aswan') ? aswanGroundAt(player.pos.x, player.pos.z, 0.28) : sampleGround(world.islands, player.pos.x, player.pos.z, 0.28);
     if (g) {
       player.pos.y = g.y;
       player.grounded = true;
@@ -902,7 +902,7 @@ function boot() {
       world.burst(world.gateCenter, '#ffd78c', '#fff7e6', 46, 6.2);
       world.burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.4, player.pos.z), '#ffcf8a', '#ffe9c6', 24, 3.6);
     } else if (chapter === 'aswan') {
-      Cairo.onCairoVictory();
+      Giza.onCairoVictory();
       world.burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.4, player.pos.z), '#ffd27a', '#fff3c9', 28, 4.2);
     } else {
       world.burst(new THREE.Vector3(player.pos.x, player.pos.y + 1.4, player.pos.z), '#ffd27a', '#fff3c9', 28, 4.2);
@@ -933,7 +933,7 @@ function boot() {
       else if (ratio >= 0.55) ui.winCopy.textContent = 'The desert path is yours. A few sun motes still shimmer behind you for another run.';
       else ui.winCopy.textContent = 'You reached the pyramids. Return to gather more sun motes across the desert.';
       if (kicker) kicker.textContent = 'Chapter III Complete';
-      if (h2) h2.innerHTML = 'Cairo<br><em>welcomes you.</em>';
+      if (h2) h2.innerHTML = 'Giza<br><em>welcomes you.</em>';
     } else if (chapter === 'aswan') {
       if (ratio >= 0.9) ui.winCopy.textContent = 'You carried the sun motes across the Nile. Abu Simbel glows ahead in golden light.';
       else if (ratio >= 0.55) ui.winCopy.textContent = 'The Nile path is yours. A few sun motes still shimmer behind you for another run.';
@@ -958,10 +958,10 @@ function boot() {
       ui.winBest.textContent = `Personal best: ${Math.round(prev.d)} m / ${prev.m} motes`;
     }
     if (ui.nextChapterBtn) {
-      const showNext = (chapter === 'skyway' && Aswan.isAswanUnlocked()) || (chapter === 'aswan' && Cairo.isCairoUnlocked());
+      const showNext = (chapter === 'skyway' && Aswan.isAswanUnlocked()) || (chapter === 'aswan' && Giza.isCairoUnlocked());
       ui.nextChapterBtn.classList.toggle('hidden', !showNext);
       const span = ui.nextChapterBtn.querySelector('span');
-      if (span) span.textContent = chapter === 'aswan' ? 'Next chapter: Cairo' : 'Next chapter: Aswan';
+      if (span) span.textContent = chapter === 'aswan' ? 'Next chapter: Giza' : 'Next chapter: Aswan';
     }
     syncChapterUi();
     setScreen(ui.winScreen, true);
@@ -1206,7 +1206,7 @@ function boot() {
       e.currentTarget.blur();
       audio.click();
       if (chapter === 'aswan') {
-        if (!Cairo.isCairoUnlocked()) { showToast('Complete Aswan first to unlock Cairo.', 'warn', 2200); return; }
+        if (!Giza.isCairoUnlocked()) { showToast('Complete Aswan first to unlock Giza.', 'warn', 2200); return; }
         await setChapter('cairo', { persist: true });
         void startRun();
         return;
@@ -1487,7 +1487,7 @@ function boot() {
     if (player.grounded) {
       const nx = player.pos.x + player.vel.x * dt;
       const nz = player.pos.z + player.vel.z * dt;
-      const ground = (chapter === 'cairo') ? cairoGroundAt(nx, nz, EDGE_MARGIN) : (chapter === 'aswan') ? aswanGroundAt(nx, nz, EDGE_MARGIN) : sampleGround(world.islands, nx, nz, EDGE_MARGIN);
+      const ground = (chapter === 'cairo') ? gizaGroundAt(nx, nz, EDGE_MARGIN) : (chapter === 'aswan') ? aswanGroundAt(nx, nz, EDGE_MARGIN) : sampleGround(world.islands, nx, nz, EDGE_MARGIN);
       if (ground) {
         const stepUp = ground.y - player.pos.y;
         if (stepUp > 0.68) {
@@ -1523,7 +1523,7 @@ function boot() {
       player.pos.y += player.vel.y * dt;
 
       if (player.vel.y <= 0 && player.pos.y < 6) {
-        const ground = (chapter === 'cairo') ? cairoGroundAt(player.pos.x, player.pos.z, EDGE_MARGIN) : (chapter === 'aswan') ? aswanGroundAt(player.pos.x, player.pos.z, EDGE_MARGIN) : sampleGround(world.islands, player.pos.x, player.pos.z, EDGE_MARGIN);
+        const ground = (chapter === 'cairo') ? gizaGroundAt(player.pos.x, player.pos.z, EDGE_MARGIN) : (chapter === 'aswan') ? aswanGroundAt(player.pos.x, player.pos.z, EDGE_MARGIN) : sampleGround(world.islands, player.pos.x, player.pos.z, EDGE_MARGIN);
         if (ground && prevY >= ground.y - 0.06 && player.pos.y <= ground.y) {
           const impact = -player.vel.y;
           player.pos.y = ground.y;
@@ -1578,7 +1578,7 @@ function boot() {
     if (chapter === 'aswan') {
       collectAswanMotesNear(pcx, pcy, pcz);
     } else if (chapter === 'cairo') {
-      collectCairoMotesNear(pcx, pcy, pcz);
+      collectGizaMotesNear(pcx, pcy, pcz);
       for (const g of aswanMoteMeshes) {
         if (!g.visible) continue;
         g.position.y = g.userData.baseY + Math.sin(elapsed * 2.2 + g.userData.id * 0.35) * 0.08;
@@ -1681,7 +1681,7 @@ function boot() {
       gateWarned = true;
       showToast('The golden gate is close', 'gold', 2500);
     }
-    if (chapter === 'cairo' && !gateWarned && dist > Cairo.length - 80) {
+    if (chapter === 'cairo' && !gateWarned && dist > Giza.length - 80) {
       gateWarned = true;
       showToast('The pyramids are close', 'gold', 2500);
     }
@@ -1692,7 +1692,7 @@ function boot() {
 
     // --- Finish ---
     if (chapter === 'cairo') {
-      if (cairoRun && player.grounded && cairoRun.finished(player.pos.x, -player.pos.z)) {
+      if (gizaRun && player.grounded && gizaRun.finished(player.pos.x, -player.pos.z)) {
         triggerWin();
       }
     } else if (chapter === 'aswan') {
@@ -1861,7 +1861,7 @@ function boot() {
         viewSector,
         moveRight,
       }, camera);
-      if (chapter === 'cairo') { if (cairoLevel) cairoLevel.update(Math.max(0, -player.pos.z), elapsed); }
+      if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(Math.max(0, -player.pos.z), elapsed); }
       else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed); }
       else { world.update(dt, elapsed, player.pos); }
       if (selectedHero === 'bakkar') rashida.update(dt, player, camera, elapsed);
@@ -1878,7 +1878,7 @@ function boot() {
       const titleYawDiff = Math.atan2(Math.sin(cam.yaw - player.heading), Math.cos(cam.yaw - player.heading));
       hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: Math.abs(titleYawDiff) > Math.PI * 0.55 }, camera);
       computeFollowCamera(dt, true, false);
-      if (chapter === 'cairo') { if (cairoLevel) cairoLevel.update(0, elapsed); }
+      if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(0, elapsed); }
       else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(0, elapsed); }
       else { world.update(dt, elapsed, player.pos); }
       if (selectedHero === 'bakkar') rashida.update(dt, player, camera, elapsed);
@@ -1898,7 +1898,7 @@ function boot() {
       hero.setVisible(true);
       if (hero.mode !== 'win') hero.play('win', { force: true });
       hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: true }, camera);
-      if (chapter === 'cairo') { if (cairoLevel) cairoLevel.update(Math.max(0, -player.pos.z), elapsed); } else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed); }
+      if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(Math.max(0, -player.pos.z), elapsed); } else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed); }
       else { world.update(dt, elapsed, player.pos); }
       computeFollowCamera(dt, false, true);
       if (selectedHero === 'bakkar') rashida.update(dt, player, camera, elapsed);
