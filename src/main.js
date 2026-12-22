@@ -293,6 +293,7 @@ function boot() {
     progress: document.querySelector('.progress'),
     moteNow: $('moteNow'),
     moteTotal: $('moteTotal'),
+    heartsRow: $('heartsRow'),
     motesCard: document.querySelector('.motes-card'),
     tutorial: $('tutorial'),
     toast: $('toast'),
@@ -378,6 +379,8 @@ function boot() {
     island: null,
     speed: 0,
     landImpact: 0,
+    hp: 3,
+    maxHp: 3,
   };
 
   const checkpoint = { islandIndex: 0, x: 0, y: 0, z: START_Z };
@@ -521,6 +524,12 @@ function boot() {
     const k = bestKeysFor(ch);
     return { d: parseInt(storageGet(k.d, '0'), 10) || 0, m: parseInt(storageGet(k.m, '0'), 10) || 0 };
   }
+  function updateHearts() {
+    if (!ui.heartsRow) return;
+    const hearts = ui.heartsRow.querySelectorAll('.heart');
+    hearts.forEach((el, i) => el.classList.toggle('on', i < player.hp));
+  }
+
   function refreshBestBadge() {
     const { d: bestD, m: bestM } = getBest(chapter);
     ui.bestStart.textContent = (bestD <= 0 && bestM <= 0) ? 'No runs yet' : `${Math.round(bestD)} m / ${bestM} motes`;
@@ -644,6 +653,8 @@ function boot() {
     streak = 0;
     streakTimer = 0;
     runTime = 0;
+    player.hp = player.maxHp;
+    updateHearts();
     invulnerable = 1.0;
     shake = 0;
     jumpBuffer = 0;
@@ -915,6 +926,31 @@ function boot() {
     }
     shake = 0.18;
     hero.play('win', { force: true });
+  }
+
+  function triggerGameOver(reason = 'You ran out of health') {
+    if (state !== 'playing') return;
+    player.vel.set(0,0,0);
+    player.speed = 0;
+    invulnerable = 999;
+    ui.tutorial.classList.add('dim');
+    window.clearTimeout(toastTimer);
+    ui.toast.classList.remove('show');
+    setBodyState('won');
+    const kicker = ui.winCard ? ui.winCard.querySelector('.win-kicker') : null;
+    const h2 = ui.winCard ? ui.winCard.querySelector('h2') : null;
+    if (kicker) kicker.textContent = 'Game Over';
+    if (h2) h2.innerHTML = 'Game<br><em>Over</em>';
+    ui.winDist.textContent = `${Math.floor(maxDistance)} m`;
+    ui.winMotes.textContent = `${chapterCollected()} / ${chapterTotalMotes()}`;
+    ui.winTime.textContent = formatTime(runTime);
+    ui.winCopy.textContent = reason;
+    ui.winBest.classList.add('neutral');
+    ui.winBest.textContent = 'Try again - 3 hits and you are out.';
+    if (ui.nextChapterBtn) ui.nextChapterBtn.classList.add('hidden');
+    hero.play('loss', { force: true });
+    audio.playSfx(FALL_LOSE_SRC, { volume: 0.75 });
+    setScreen(ui.winScreen, true);
   }
 
   function showWinScreen() {
@@ -1642,18 +1678,14 @@ function boot() {
             shake = 0.36;
             streak = 0;
             streakTimer = 0;
-            const lost = Math.min(2, motesCollected);
-            if (lost > 0) {
-              motesCollected -= lost;
-              updateHud();
-              showToast(`A storm wisp brushes past - -${lost} sun mote${lost > 1 ? 's' : ''}`, 'bad', 2300);
-            } else {
-              showToast('A storm wisp brushes past - shake it off', 'bad', 2100);
-            }
+            player.hp = Math.max(0, player.hp - 1);
+            updateHearts();
             world.burst(center, '#b487ff', '#ff8ee1', 22, 4.4);
             flashScreen('radial-gradient(circle at 50% 55%, rgba(233,176,255,0.65), rgba(120,73,206,0.25))', 0.58, 460);
             if (selectedHero === 'girl') audio.playSfx(SOFI_HIT_SRC, { volume: 0.85 }); else audio.hit();
-            hero.play('collision', { force: true, onEnd: () => { hero.play('idle', { force: true }); } });
+            hero.play('collision', { force: true, onEnd: () => { if (state === 'playing') hero.play('idle', { force: true }); } });
+            if (player.hp <= 0) { triggerGameOver('A storm wisp knocked you out! 3 hits = Game Over.'); return; }
+            showToast(`Hit! ${player.hp} heart${player.hp === 1 ? '' : 's'} left`, 'bad', 1800);
             break;
           }
         }
@@ -1681,19 +1713,41 @@ function boot() {
             shake = 0.36;
             streak = 0;
             streakTimer = 0;
-            const lost = Math.min(2, motesCollected);
-            if (lost > 0) {
-              motesCollected -= lost;
-              updateHud();
-              showToast(`A pharaoh guardian knocks you back! -${lost} sun mote${lost > 1 ? 's' : ''}`, 'bad', 2300);
-            } else {
-              showToast('A pharaoh guardian knocks you back!', 'bad', 2100);
-            }
+            player.hp = Math.max(0, player.hp - 1);
+            updateHearts();
             world.burst(center, '#ffcf7a', '#d7a44a', 18, 3.8);
             flashScreen('radial-gradient(circle at 50% 55%, rgba(255,214,130,0.55), rgba(130,90,30,0.2))', 0.52, 420);
             if (selectedHero === 'girl') audio.playSfx(SOFI_HIT_SRC, { volume: 0.85 }); else audio.hit();
-            hero.play('collision', { force: true, onEnd: () => { hero.play('idle', { force: true }); } });
+            hero.play('collision', { force: true, onEnd: () => { if (state === 'playing') hero.play('idle', { force: true }); } });
+            if (player.hp <= 0) { triggerGameOver('The pharaoh guardians defeated you! 3 hits = Game Over.'); return; }
+            showToast(`Hit! ${player.hp} heart${player.hp === 1 ? '' : 's'} left`, 'bad', 1800);
             break;
+          }
+        }
+
+        // Boss beams
+        if (gizaLevel.beams && gizaLevel.beams.length) {
+          const center = new THREE.Vector3(pcx, pcy, pcz);
+          for (let i = gizaLevel.beams.length - 1; i >= 0; i--) {
+            const b = gizaLevel.beams[i];
+            const dx = b.mesh.position.x - pcx;
+            const dy = b.mesh.position.y - pcy;
+            const dz = b.mesh.position.z - pcz;
+            if (dx*dx + dy*dy + dz*dz <= 1.0) {
+              // remove beam
+              b.life = 0; b.mesh.position.y = -999;
+              let nx = pcx - b.mesh.position.x; let nz = pcz - b.mesh.position.z; const len = Math.hypot(nx,nz)||1; nx/=len; nz/=len;
+              player.vel.x = nx * 6.5 + player.vel.x * 0.15; player.vel.z = nz * 6.5 + player.vel.z * 0.15; player.vel.y = 5.5;
+              player.grounded = false; player.island = null; coyote = 0; jumpBuffer = 0; invulnerable = 1.5; shake = 0.3; streak = 0; streakTimer = 0;
+              player.hp = Math.max(0, player.hp - 1); updateHearts();
+              world.burst(center, '#ffe27a', '#ffbf4a', 16, 3.2);
+              flashScreen('radial-gradient(circle at 50% 55%, rgba(255,225,120,0.55), rgba(140,90,20,0.2))', 0.45, 360);
+              if (selectedHero === 'girl') audio.playSfx(SOFI_HIT_SRC, { volume: 0.85 }); else audio.hit();
+              hero.play('collision', { force: true, onEnd: () => { if (state === 'playing') hero.play('idle', { force: true }); } });
+              if (player.hp <= 0) { triggerGameOver('The priest\'s beam defeated you! 3 hits = Game Over.'); return; }
+              showToast(`Beam hit! ${player.hp} heart${player.hp === 1 ? '' : 's'} left`, 'bad', 1600);
+              break;
+            }
           }
         }
       }
@@ -1917,7 +1971,7 @@ function boot() {
         viewSector,
         moveRight,
       }, camera);
-      if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(Math.max(0, -player.pos.z), elapsed); }
+      if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(Math.max(0, -player.pos.z), elapsed, dt, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
       else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed); }
       else { world.update(dt, elapsed, player.pos); }
       if (selectedHero === 'bakkar') rashida.update(dt, player, camera, elapsed);
@@ -1934,7 +1988,7 @@ function boot() {
       const titleYawDiff = Math.atan2(Math.sin(cam.yaw - player.heading), Math.cos(cam.yaw - player.heading));
       hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: Math.abs(titleYawDiff) > Math.PI * 0.55 }, camera);
       computeFollowCamera(dt, true, false);
-      if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(0, elapsed); }
+      if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(0, elapsed, 0, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
       else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(0, elapsed); }
       else { world.update(dt, elapsed, player.pos); }
       if (selectedHero === 'bakkar') rashida.update(dt, player, camera, elapsed);
