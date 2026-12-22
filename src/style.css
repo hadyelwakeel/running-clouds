@@ -2106,7 +2106,17 @@ img, svg { max-width: 100%; height: auto; }
 .chapter-card.selected { box-shadow: 0 0 0 2px rgba(255,221,150,0.45), 0 10px 24px rgba(0,0,0,0.16); }
 .menu-rotate{ display:none; }
 body.is-touch .menu-rotate{ display:inline-flex; }
-@media (max-width: 900px){ .menu-rotate{ display:inline-flex; } }
+@media (max-width: 900px){
+  .menu-rotate{
+    display:inline-flex;
+    position: fixed;
+    right: calc(12px + var(--safe-right));
+    bottom: calc(12px + var(--safe-bottom));
+    z-index: 60;
+    padding: 10px 14px;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.22);
+  }
+}
 @media (max-width: 720px){
   .hero-cards{ gap:10px; }
   .chapter-cards{ gap:10px; }
