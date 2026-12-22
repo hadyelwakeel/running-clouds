@@ -1,7 +1,7 @@
 import * as T from 'three';
 
 /**
- * Final fire-breathing fat crocodile boss for the Aswan map (710 m).
+ * Final fire-breathing fat crocodile boss for the Aswan map (680 m).
  * Uses assets/fat-crocodile-boss/fatboss_01..20.png (directional poses)
  * and assets/fat-crocodile-fire/fire_01..08.png (small mouth-fire puff).
  * Difficulty follows the game's global setting: beginner / medium / hard.
@@ -101,6 +101,7 @@ export async function createAswanBoss({ root, loader, baseUrl, difficulty = 'med
     active: false, defeated: false, warning: false, attackActive: false,
     attackDidHit: false, hitCooldown: 0, chainLeft: 0,
     warningCount: 0, firePlaying: false, fireFrame: 0,
+    fireActive: false, fireDidHit: false, flameOrigin: new T.Vector3(),
     walkPhase: 0, bobPhase: 0, patrolX: 0, patrolZ: 0,
     blockLineZ: z + 1.6, // player cannot pass the boss while it lives
     difficulty: diffKey,
@@ -118,7 +119,12 @@ export async function createAswanBoss({ root, loader, baseUrl, difficulty = 'med
       this.state = 'recover';
       this.stateT = 0;
       this.firePlaying = false;
+      this.fireActive = false;
       this.warning = false;
+    },
+    markFireHitPlayer() {
+      this.fireDidHit = true;
+      this.fireActive = false;
     },
     hit(amount = 20) {
       if (this.defeated || !this.active) return false;
@@ -130,12 +136,14 @@ export async function createAswanBoss({ root, loader, baseUrl, difficulty = 'med
         this.attackActive = false;
         this.warning = false;
         this.firePlaying = false;
+        this.fireActive = false;
       } else {
         this.state = 'flinch';
         this.stateT = 0;
         this.attackActive = false;
         this.warning = false;
         this.firePlaying = false;
+        this.fireActive = false;
         this.hitCooldown = 0.55;
       }
       return true;
@@ -176,6 +184,8 @@ export async function createAswanBoss({ root, loader, baseUrl, difficulty = 'med
     boss.frameT = 0;
     boss.warning = true;
     boss.attackActive = false;
+    boss.fireActive = false;
+    boss.fireDidHit = false;
     boss.warningCount += 1;
     boss.firePlaying = (boss.warningCount % profile.fireEvery) === 0;
     boss.fireFrame = 0;
@@ -239,6 +249,7 @@ export async function createAswanBoss({ root, loader, baseUrl, difficulty = 'med
       group.position.y = bob * 0.5;
       boss.warning = false;
       boss.attackActive = false;
+      boss.fireActive = false;
       if (dist < 11 && boss.hitCooldown <= 0) startWarning(player);
     }
     else if (boss.state === 'warn') {
@@ -246,10 +257,18 @@ export async function createAswanBoss({ root, loader, baseUrl, difficulty = 'med
       boss.attackActive = false;
       boss.flip = face;
       if (boss.firePlaying) {
-        // Small mouth-fire puff: 8 frames @ 12 fps, short and readable.
+        // Small mouth-fire puff: 8 frames @ 12 fps. Frames 3-6 carry the flame
+        // and can hit the player; short range so it stays fair on all difficulties.
         boss.fireFrame = Math.min(7, Math.floor(boss.stateT * 12));
+        boss.fireActive = !boss.fireDidHit && boss.fireFrame >= 2 && boss.fireFrame <= 5;
+        boss.flameOrigin.set(
+          group.position.x + face * 1.5,
+          group.position.y + 1.4,
+          group.position.z + 1.2,
+        );
         setFrame(fire, boss.fireFrame, face, boss.fireFrame);
       } else {
+        boss.fireActive = false;
         setFrame(body, POSE.ROAR, face);
       }
       if (boss.stateT >= warnDuration()) {
@@ -258,6 +277,7 @@ export async function createAswanBoss({ root, loader, baseUrl, difficulty = 'med
         boss.frameT = 0;
         boss.warning = false;
         boss.firePlaying = false;
+        boss.fireActive = false;
       }
     }
     else if (boss.state === 'attack') {
@@ -289,12 +309,14 @@ export async function createAswanBoss({ root, loader, baseUrl, difficulty = 'med
     else if (boss.state === 'flinch') {
       boss.attackActive = false;
       boss.warning = false;
+      boss.fireActive = false;
       setFrame(body, POSE.ROAR, face);
       if (boss.stateT > 0.26) { boss.state = 'recover'; boss.stateT = 0; }
     }
     else if (boss.state === 'recover') {
       boss.attackActive = false;
       boss.warning = false;
+      boss.fireActive = false;
       setFrame(body, POSE.FRONT_IDLE, face);
       group.position.x += (anchor.x - group.position.x) * Math.min(1, dt * 2);
       group.position.z += (anchor.z - group.position.z) * Math.min(1, dt * 2);

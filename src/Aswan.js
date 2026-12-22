@@ -188,13 +188,13 @@ export async function createAswan(scene,url='./aswan/',opts={}){
   };
  }
  const crocodiles=[];
- // 5 crocodile guards spread across Aswan; the final obstacle is the boss at 710 m.
+ // 5 crocodile guards spread across Aswan; the final obstacle is the boss at 680 m.
  crocodiles.push(makeCroc(path(90)+2.4, 0, -90, {facing:-1, mode:'side'}));      // near Nile bank / road edge
  crocodiles.push(makeCroc(path(200)-2.6, 0, -200, {facing:1, mode:'front'}));    // in front of Nubian houses area
  crocodiles.push(makeCroc(path(320)+2.8, 0, -320, {facing:-1, mode:'side'}));    // among palms / near boats side
  crocodiles.push(makeCroc(path(440)-1.6, 0, -440, {facing:1, mode:'side'}));     // on the road itself (slightly offset)
  crocodiles.push(makeCroc(path(560)+2.5, 0, -560, {facing:-1, mode:'front'}));   // among palms / houses
- // Final crocodile slot replaced by the fire-breathing boss at 710 m.
+ // Final crocodile slot replaced by the fire-breathing boss at 680 m.
 
  function setCrocFrame(c, idx){
   c.frameI=idx;
@@ -380,7 +380,7 @@ export async function createAswan(scene,url='./aswan/',opts={}){
 
  const boss = await createAswanBoss({
   root, loader, baseUrl: url, difficulty: opts.difficulty || 'medium',
-  x: path(710), z: -710,
+  x: path(680), z: -680,
  });
 
  function update(distance,time,dt=0.016,player){

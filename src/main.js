@@ -1667,6 +1667,34 @@ let chapterSwitchToken = 0;
     showToast('The wind lifts you back to solid cloud', '', 2100);
   }
 
+  function hurtByBoss(sx, sz, isFire) {
+    let nx = player.pos.x - sx;
+    let nz = player.pos.z - sz;
+    const len = Math.hypot(nx, nz) || 1;
+    nx /= len; nz /= len;
+    player.vel.x = nx * 7.2 + player.vel.x * 0.15;
+    player.vel.z = nz * 7.2 + player.vel.z * 0.15;
+    player.vel.y = 6.0;
+    player.grounded = false;
+    player.island = null;
+    coyote = 0;
+    jumpBuffer = 0;
+    invulnerable = hitInvulnForDifficulty();
+    shake = 0.36;
+    streak = 0;
+    streakTimer = 0;
+    // 1 heart on every difficulty (Hard starts with only 2 hearts).
+    player.hp = Math.max(0, player.hp - 1);
+    updateHearts();
+    world.burst(new THREE.Vector3(player.pos.x, player.pos.y + 0.95, player.pos.z), isFire ? '#ff9a3c' : '#ffb45a', '#7ad3a8', 18, 3.6);
+    flashScreen(isFire
+      ? 'radial-gradient(circle at 50% 55%, rgba(255,140,50,0.6), rgba(140,50,10,0.24))'
+      : 'radial-gradient(circle at 50% 55%, rgba(255,180,90,0.55), rgba(120,60,20,0.22))', 0.5, 420);
+    if (selectedHero === 'girl') audio.playSfx(SOFI_HIT_SRC, { volume: 0.85 }); else audio.hit();
+    hero.play('collision', { force: true, onEnd: () => { if (state === 'playing') hero.play('idle', { force: true }); } });
+    return player.hp <= 0;
+  }
+
   function simulate(dt) {
     invulnerable = Math.max(0, invulnerable - dt);
     streakTimer -= dt;
@@ -1971,9 +1999,18 @@ let chapterSwitchToken = 0;
       }
     }
 
-    // --- Final Aswan boss: fire-breathing crocodile at 710 m ---
+    // --- Final Aswan boss: fire-breathing crocodile at 680 m ---
     if (chapter === 'aswan' && aswanLevel && aswanLevel.boss) {
       const boss = aswanLevel.boss;
+      // Same crocodile SFX used by the Aswan guards, for boss activation and fire tells.
+      if (!boss._sfxActivated) {
+        boss._sfxActivated = true;
+        audio.playSfx(CROC_SOUND_SRC, { volume: 0.36 });
+      }
+      if (boss.warningCount !== boss._sfxWarnCount) {
+        boss._sfxWarnCount = boss.warningCount;
+        audio.playSfx(CROC_SOUND_SRC, { volume: 0.45 });
+      }
       if (!boss.defeated && boss.active) {
         // Block the road until the boss is beaten.
         if (player.pos.z < boss.blockLineZ) {
@@ -1999,44 +2036,37 @@ let chapterSwitchToken = 0;
             }
           }
         }
-        // Bite / fire-tell contact hurts the player.
+        // Fire breath from the mouth can actually hit the player (short range).
+        if (invulnerable <= 0 && boss.fireActive && !boss.fireDidHit) {
+          const fx = boss.flameOrigin.x - pcx;
+          const fy = boss.flameOrigin.y - pcy;
+          const fz = boss.flameOrigin.z - pcz;
+          if (fx * fx + fy * fy + fz * fz <= 2.5 * 2.5) {
+            boss.markFireHitPlayer();
+            if (hurtByBoss(boss.flameOrigin.x, boss.flameOrigin.z, true)) {
+              triggerGameOver('The fire crocodile breathed fire and knocked you out!'); return;
+            }
+            showToast(`Fire breath! ${player.hp} heart${player.hp === 1 ? '' : 's'} left`, 'bad', 1800);
+          }
+        }
+        // Bite contact hurts the player.
         if (invulnerable <= 0 && boss.attackActive && boss.hitCooldown <= 0) {
           const bx = boss.current.x - pcx;
           const by = boss.current.y - pcy;
           const bz = boss.current.z - pcz;
           if (bx * bx + by * by + bz * bz <= 2.3 * 2.3) {
-            let nx = pcx - boss.current.x;
-            let nz = pcz - boss.current.z;
-            const len = Math.hypot(nx, nz) || 1;
-            nx /= len; nz /= len;
-            player.vel.x = nx * 7.0 + player.vel.x * 0.15;
-            player.vel.z = nz * 7.0 + player.vel.z * 0.15;
-            player.vel.y = 6.0;
-            player.grounded = false;
-            player.island = null;
-            coyote = 0;
-            jumpBuffer = 0;
-            invulnerable = hitInvulnForDifficulty();
-            shake = 0.36;
-            streak = 0;
-            streakTimer = 0;
-            // 1 heart on every difficulty (Hard starts with only 2 hearts).
-            player.hp = Math.max(0, player.hp - 1);
-            updateHearts();
-            world.burst(new THREE.Vector3(pcx, pcy, pcz), '#ffb45a', '#7ad3a8', 18, 3.6);
-            flashScreen('radial-gradient(circle at 50% 55%, rgba(255,180,90,0.55), rgba(120,60,20,0.22))', 0.5, 420);
-            if (selectedHero === 'girl') audio.playSfx(SOFI_HIT_SRC, { volume: 0.85 }); else audio.hit();
-            hero.play('collision', { force: true, onEnd: () => { if (state === 'playing') hero.play('idle', { force: true }); } });
             boss.markHitPlayer();
             boss.hitCooldown = 1.2;
-            if (player.hp <= 0) { triggerGameOver('The fire crocodile defeated you!'); return; }
+            if (hurtByBoss(boss.current.x, boss.current.z, false)) {
+              triggerGameOver('The fire crocodile defeated you!'); return;
+            }
             showToast(`Hit! ${player.hp} heart${player.hp === 1 ? '' : 's'} left`, 'bad', 1800);
           }
         }
       }
-      if (!hasShownBossHint && boss.active && !boss.defeated && -player.pos.z > 650) {
+      if (!hasShownBossHint && boss.active && !boss.defeated && -player.pos.z > 620) {
         hasShownBossHint = true;
-        showToast('Fire crocodile ahead! Leap onto it or dodge its bites to break through.', 'warn', 3200);
+        showToast('Fire crocodile ahead! Leap onto it or dodge its fire and bites.', 'warn', 3200);
       }
     }
 
