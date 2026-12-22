@@ -133,22 +133,39 @@ export async function createCairo(scene, url = './cairo/') {
   boat(-56,-0.85,-510); boat(-62,-0.85,-590);
 
   // Monster sprites (from giza-monsters assets)
+  // Sprite frames load in parallel, webp first with the png kept as a fallback.
+  // Sequential loading made the chapter switch wait on 52 round trips in a row.
   const loadFrames = async (folder, prefix, count = 16) => {
-    const out = [];
     const bases = [url + 'monsters/' + folder + '/', url.replace(/cairo\/?$/, 'giza/') + 'monsters/' + folder + '/'];
-    for (let i = 1; i <= count; i++) {
-      const name = prefix + '_' + String(i).padStart(2, '0') + '.png';
-      let loaded = null;
+    const loadOne = async (stem) => {
       for (const base of bases) {
-        try { loaded = await loader.loadAsync(base + name); break; } catch {}
+        for (const ext of ['.webp', '.png']) {
+          try {
+            const t = await loader.loadAsync(base + stem + ext);
+            t.colorSpace = T.SRGBColorSpace;
+            texes.push(t);
+            return t;
+          } catch {}
+        }
       }
-      if (loaded) { loaded.colorSpace = T.SRGBColorSpace; texes.push(loaded); out.push(loaded); }
-    }
-    return out;
+      return null;
+    };
+    const jobs = [];
+    for (let i = 1; i <= count; i++) jobs.push(loadOne(prefix + '_' + String(i).padStart(2, '0')));
+    return (await Promise.all(jobs)).filter(Boolean);
   };
   const mummyFrames = await loadFrames('mummy','mummy',16);
   const priestFrames = await loadFrames('priest','priest',16);
   const camelFrames = await loadFrames('camel','camel',20);
+
+  // Swapping one already-uploaded frame for another only changes the map uniform;
+  // flagging the material every frame forced a needless material/program refresh.
+  function setFrame(mat, tex){
+    if (!tex || mat.map === tex) return;
+    const first = !mat.map;
+    mat.map = tex;
+    if (first) mat.needsUpdate = true;
+  }
 
   function makeSprite(frames, scale=2.6){
     // depthWrite:false keeps the transparent background from occluding the player
@@ -321,14 +338,13 @@ export async function createCairo(scene, url = './cairo/') {
         if (m.frames && m.frames.length && m.frameT > 0.075) {
           m.frameT = 0;
           m.frame = (m.frame + 1) % m.frames.length;
-          m.mat.map = m.frames[m.frame];
-          m.mat.needsUpdate = true;
+          setFrame(m.mat, m.frames[m.frame]);
         }
       }
       else if(m.type==='boat'){ const t=time*0.4 + m.ph; m.o.position.z = m.baseZ + sin(t)*8; m.o.position.x = m.baseX + sin(t*0.7)*1.2; m.o.rotation.z = sin(t*1.2)*0.03; m.o.rotation.x = sin(t*0.8)*0.02; }
-      else if(m.type==='guardian'){ const h=m.h; const t=time*h.speed + h.phase; h.mesh.position.x = h.baseX + sin(t)*h.amp; h.mesh.position.y = abs(sin(t*2))*0.08; h.mesh.rotation.y = sin(t) > 0 ? 0 : Math.PI; h.current.set(h.mesh.position.x, 1.1, h.baseZ); h.frameT += dt; if(h.frames && h.frames.length && h.frameT>0.09){ h.frameT=0; h.frame=(h.frame+1)%h.frames.length; h.sprite.material.map=h.frames[h.frame]; h.sprite.material.needsUpdate=true; } }
+      else if(m.type==='guardian'){ const h=m.h; const t=time*h.speed + h.phase; h.mesh.position.x = h.baseX + sin(t)*h.amp; h.mesh.position.y = abs(sin(t*2))*0.08; h.mesh.rotation.y = sin(t) > 0 ? 0 : Math.PI; h.current.set(h.mesh.position.x, 1.1, h.baseZ); h.frameT += dt; if(h.frames && h.frames.length && h.frameT>0.09){ h.frameT=0; h.frame=(h.frame+1)%h.frames.length; setFrame(h.sprite.material, h.frames[h.frame]); } }
       else if(m.type==='boss'){
-        const b=m.b; b.frameT += dt; if(b.frames && b.frames.length && b.frameT>0.1){ b.frameT=0; b.frame=(b.frame+1)%b.frames.length; b.sprite.material.map=b.frames[b.frame]; b.sprite.material.needsUpdate=true; }
+        const b=m.b; b.frameT += dt; if(b.frames && b.frames.length && b.frameT>0.1){ b.frameT=0; b.frame=(b.frame+1)%b.frames.length; setFrame(b.sprite.material, b.frames[b.frame]); }
         b.current.set(b.mesh.position.x, 1.3, b.mesh.position.z);
         b.fireT -= dt;
         if (player && b.active && distance > 620 && b.fireT <= 0) {
@@ -345,7 +361,7 @@ export async function createCairo(scene, url = './cairo/') {
     for(let j=0;j<chunks.length;j++) chunks[j].visible = j*40 < distance+160 && j*40 > distance-70
   }
   update(0,0)
-  return { root, update, hazards, beams, boss, dispose(){ root.removeFromParent(); root.traverse(o=>{ if(o.isInstancedMesh) o.dispose(); }); for(const m of mats) m.dispose?.(); for(const g of geos) g.dispose?.(); for(const t of texes) t.dispose?.(); [scene.background,scene.fog]=old } }
+  return { root, update, hazards, beams, boss, textures: texes, dispose(){ root.removeFromParent(); root.traverse(o=>{ if(o.isInstancedMesh) o.dispose(); }); for(const m of mats) m.dispose?.(); for(const g of geos) g.dispose?.(); for(const t of texes) t.dispose?.(); [scene.background,scene.fog]=old } }
 }
 
 const key = 'runningClouds.chapter3.cairo'

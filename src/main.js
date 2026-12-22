@@ -258,6 +258,20 @@ let chapterSwitchToken = 0;
   }
 
 
+  // All 180 sun motes live in one InstancedMesh: one draw call and one shared
+  // material instead of 180 meshes each carrying its own cloned PBR material.
+  let gizaMoteMesh = null;
+  let gizaMoteVisible = [];
+  const gizaMoteDummy = new THREE.Object3D();
+
+  function writeGizaMote(i, visible) {
+    const m = Giza.motes[i];
+    gizaMoteDummy.position.set(m.x, m.y, m.z);
+    gizaMoteDummy.scale.setScalar(visible ? 1 : 0);
+    gizaMoteDummy.updateMatrix();
+    gizaMoteMesh.setMatrixAt(i, gizaMoteDummy.matrix);
+  }
+
   function makeGizaMoteVisuals() {
     if (gizaMoteGroup) { scene.remove(gizaMoteGroup); gizaMoteGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); }
     gizaMoteGroup = new THREE.Group();
@@ -265,15 +279,13 @@ let chapterSwitchToken = 0;
     gizaMoteMeshes = [];
     const geom = new THREE.OctahedronGeometry(0.34, 0);
     const mat = new THREE.MeshStandardMaterial({ color: 0xffd37a, emissive: 0xffb84d, emissiveIntensity: 1.6, roughness: 0.35, metalness: 0.1 });
-    for (const m of Giza.motes) {
-      const g = new THREE.Mesh(geom, mat.clone());
-      g.position.set(m.x, m.y, m.z);
-      g.userData.id = m.id;
-      g.userData.baseY = m.y;
-      g.userData.phase = m.id * 0.37;
-      gizaMoteGroup.add(g);
-      gizaMoteMeshes.push(g);
-    }
+    gizaMoteMesh = new THREE.InstancedMesh(geom, mat, Giza.motes.length);
+    gizaMoteMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    gizaMoteMesh.frustumCulled = false;
+    gizaMoteVisible = Giza.motes.map(() => true);
+    for (let i = 0; i < Giza.motes.length; i++) writeGizaMote(i, true);
+    gizaMoteMesh.instanceMatrix.needsUpdate = true;
+    gizaMoteGroup.add(gizaMoteMesh);
     gizaMoteGroup.visible = chapter === 'cairo';
     scene.add(gizaMoteGroup);
   }
@@ -282,20 +294,26 @@ let chapterSwitchToken = 0;
     gizaRun = Giza.newCairoRun();
     gizaMotesCollected = 0;
     gizaFinishArmed = false;
-    for (const g of gizaMoteMeshes) g.visible = true;
+    if (gizaMoteMesh) {
+      for (let i = 0; i < Giza.motes.length; i++) { gizaMoteVisible[i] = true; writeGizaMote(i, true); }
+      gizaMoteMesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   function collectGizaMotesNear(px, py, pz) {
     if (!gizaRun) return;
     let got = 0;
-    for (const g of gizaMoteMeshes) {
-      if (!g.visible) continue;
-      const dx = g.position.x - px;
-      const dy = (g.position.y + 0.2) - py;
-      const dz = g.position.z - pz;
+    for (let i = 0; i < Giza.motes.length; i++) {
+      if (!gizaMoteVisible[i]) continue;
+      const m = Giza.motes[i];
+      const dx = m.x - px;
+      const dy = (m.y + 0.2) - py;
+      const dz = m.z - pz;
       if ((dx * dx + dy * dy + dz * dz) < (1.35 * 1.35)) {
-        if (gizaRun.collect(g.userData.id)) {
-          g.visible = false;
+        if (gizaRun.collect(m.id)) {
+          gizaMoteVisible[i] = false;
+          writeGizaMote(i, false);
+          if (gizaMoteMesh) gizaMoteMesh.instanceMatrix.needsUpdate = true;
           gizaMotesCollected = gizaRun.score;
           got++;
           audio.collect();
@@ -844,6 +862,8 @@ let chapterSwitchToken = 0;
       scene.remove(gizaMoteGroup);
       gizaMoteGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
       gizaMoteGroup = null;
+      gizaMoteMesh = null;
+      gizaMoteVisible = [];
       gizaMoteMeshes = [];
     }
   }
@@ -863,6 +883,25 @@ let chapterSwitchToken = 0;
     if (!isAswan && !isGiza && !isNile) {
       scene.background = new THREE.Color(0x9ac6ff);
       scene.fog = new THREE.FogExp2(0xbfd9ff, 0.0062);
+    }
+  }
+
+  // Upload the level's textures and build its shader programs while the loading
+  // toast is still up, so the first playable frame doesn't stall on them.
+  const warmedTextures = new WeakSet();
+  function warmUpLevel(level) {
+    try {
+      const list = level && level.textures;
+      if (Array.isArray(list)) {
+        for (const tex of list) {
+          if (!tex || warmedTextures.has(tex)) continue;
+          renderer.initTexture(tex);
+          warmedTextures.add(tex);
+        }
+      }
+      renderer.compile(scene, camera);
+    } catch (err) {
+      console.warn('Level warm-up skipped:', err);
     }
   }
 
@@ -904,6 +943,7 @@ let chapterSwitchToken = 0;
       makeGizaMoteVisuals();
       resetGizaRunState();
       applyChapterVisuals();
+      warmUpLevel(level);
       return true;
     } catch (err) {
       console.error('Failed to load Giza:', err);
