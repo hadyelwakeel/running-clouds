@@ -5,7 +5,7 @@ export const path=d=>2.55*sin(d*.064)+1.55*sin(d*.123)
 export const sections=['قرية النوبة','جزر النيل','طريق المعبد','أبو سمبل']
 export const section=d=>sections[Math.min(3,Math.max(0,Math.floor(d/180)))]
 export const platforms=Array.from({length:36},(_,i)=>({
- start:i?20*i+.65:-11,end:i===35?729:20*i+19.35,
+ start:i?20*i+1.7:-11,end:i===35?729:20*i+18.3,
  x:path(i*20+10),halfWidth:5.1,height:0}))
 export const motes=Array.from({length:179},(_,i)=>{
  const d=4*(i+1);return {id:i,x:path(d)+1.4*sin(d*.24),y:d%20===0?1.65:.94,z:-d}})
@@ -241,16 +241,13 @@ export async function createAswan(scene,url='./aswan/'){
    // idle frames
    const guardFrames = c.mode === 'front' ? F.GUARD_FRONT : F.GUARD_SIDE;
    if (c.frameT > 0.28) { c.frameT=0; setCrocFrame(c, guardFrames[Math.floor(time*1.2 + c.bobPhase) % guardFrames.length]); }
-   // side-to-side guard movement around home (short range) to make passing harder
-   c.stepT -= dt;
-   if (c.stepT <= 0) { c.stepT = 1.1 + rand()*1.0; c.stepDir *= -1; }
-   const targetOffset = Math.sin(time * 1.9 + c.bobPhase) * 1.7 * c.stepDir;
-   c.stepOffset += (targetOffset - c.stepOffset) * Math.min(1, dt * 2.4);
-   const nx = c.baseX + c.stepOffset;
-   // clamp within 2m of home
-   c.group.position.x += (Math.max(c.baseX - 2, Math.min(c.baseX + 2, nx)) - c.group.position.x) * Math.min(1, dt * 2.8);
-   c.group.position.z += (c.baseZ - c.group.position.z) * Math.min(1, dt * 1.5);
-   c.group.position.y = c.baseY + bob;
+   // side-to-side guard movement like other map monsters
+   const t = time * 1.0 + c.bobPhase;
+   c.stepOffset = Math.sin(t) * 2.0;
+   c.group.position.x = c.baseX + c.stepOffset;
+   c.group.position.z += (c.baseZ - c.group.position.z) * Math.min(1, dt * 2);
+   c.group.position.y = c.baseY + Math.abs(Math.sin(t * 2)) * 0.04;
+   c.facing = Math.cos(t) >= 0 ? 1 : -1;
    if (c.mode !== 'front') {
     // keep default facing but slight look
     // no-op; facing stays as patrol/guard
