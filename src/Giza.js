@@ -141,6 +141,33 @@ export async function createCairo(scene, url = './cairo/') {
     const ref = new T.Mesh(refPlane, refMat); ref.position.set(path(700)+26, 12, -735); ref.scale.set(28, 18, 1); ref.rotation.y = -0.18; root.add(ref)
   }
 
+  // Pharaoh guardians (visible hazards)
+  const hazards = [];
+  function guardian(x,y,z){
+    const g=new T.Group(); g.position.set(x,y,z);
+    const mat=new T.MeshStandardMaterial({color:0xd4b06a,roughness:0.8});
+    const dark=new T.MeshStandardMaterial({color:0x3a2a1a,roughness:0.9});
+    const gold=new T.MeshStandardMaterial({color:0xf2c84b,roughness:0.45,metalness:0.25});
+    const red=new T.MeshStandardMaterial({color:0xb44a3a,roughness:0.8});
+    [mat,dark,gold,red].forEach(m=>mats.add(m));
+    const body=new T.Mesh(new T.BoxGeometry(0.9,1.4,0.5),mat); body.position.y=1.1; g.add(body); geos.add(body.geometry);
+    const head=new T.Mesh(new T.BoxGeometry(0.55,0.6,0.55),mat); head.position.y=2.1; g.add(head); geos.add(head.geometry);
+    const headdress=new T.Mesh(new T.BoxGeometry(0.75,0.25,0.7),gold); headdress.position.y=2.45; g.add(headdress); geos.add(headdress.geometry);
+    const eye1=new T.Mesh(new T.BoxGeometry(0.08,0.06,0.05),dark); eye1.position.set(-0.12,2.15,0.28); g.add(eye1); geos.add(eye1.geometry);
+    const eye2=eye1.clone(); eye2.position.x=0.12; g.add(eye2);
+    const armL=new T.Mesh(new T.BoxGeometry(0.2,1.0,0.2),mat); armL.position.set(-0.62,1.2,0); armL.rotation.z=0.25; g.add(armL); geos.add(armL.geometry);
+    const armR=new T.Mesh(new T.BoxGeometry(0.2,1.0,0.2),mat); armR.position.set(0.62,1.2,0); armR.rotation.z=-0.25; g.add(armR); geos.add(armR.geometry);
+    const staff=new T.Mesh(new T.CylinderGeometry(0.04,0.04,1.8,6),gold); staff.position.set(0.78,1.2,0.15); g.add(staff); geos.add(staff.geometry);
+    const collar=new T.Mesh(new T.BoxGeometry(0.9,0.2,0.55),red); collar.position.y=1.75; g.add(collar); geos.add(collar.geometry);
+    root.add(g);
+    const h={mesh:g, baseX:x, baseZ:z, amp:2.0+rand()*1.0, speed:0.8+rand()*0.5, phase:rand()*Math.PI*2, current:new T.Vector3(x,y+1.1,z)};
+    hazards.push(h); movers.push({type:'guardian',h});
+  }
+  for(let i=4;i<platforms.length-2;i+=4){
+    const p=platforms[i]; const zc=-(p.start+p.end)/2;
+    guardian(p.x,0,zc);
+  }
+
   // Main path and environment chunks
   for(let j=0;j<18;j++){
     group = new T.Group(); root.add(group); chunks.push(group); batches = new Map()
@@ -254,12 +281,13 @@ export async function createCairo(scene, url = './cairo/') {
       if(m.type==='bird'){ const d=m.o.userData; const t=time*d.sp + d.ph; m.o.position.x = d.p.x + cos(t)*d.r; m.o.position.z = d.p.z + sin(t*0.7)*d.r*0.4; m.o.position.y = d.p.y + sin(t*1.5)*0.8; m.o.rotation.y = -t*0.7; m.o.rotation.z = sin(t*6)*0.25; }
       else if(m.type==='camel'){ const t=time*1.2 + m.ph; m.o.position.x = m.baseX + sin(t*0.25)*1.2; m.o.position.z = m.baseZ + ((time*6)%40 - 20); m.o.position.y = -0.1 + abs(sin(t))*0.03; m.legs.forEach((leg,i)=>{ leg.rotation.x = sin(t*2 + i*1.57)*0.35; }); }
       else if(m.type==='boat'){ const t=time*0.4 + m.ph; m.o.position.z = m.baseZ + sin(t)*8; m.o.position.x = m.baseX + sin(t*0.7)*1.2; m.o.rotation.z = sin(t*1.2)*0.03; m.o.rotation.x = sin(t*0.8)*0.02; }
+      else if(m.type==='guardian'){ const h=m.h; const t=time*h.speed + h.phase; h.mesh.position.x = h.baseX + sin(t)*h.amp; h.mesh.position.y = abs(sin(t*2))*0.08; h.mesh.rotation.y = sin(t) > 0 ? 0 : Math.PI; h.current.set(h.mesh.position.x, 1.1, h.baseZ); }
     }
     // dust/haze handled by fog; no heavy particles
     for(let j=0;j<chunks.length;j++) chunks[j].visible = j*40 < distance+160 && j*40 > distance-70
   }
   update(0,0)
-  return { root, update, dispose(){ root.removeFromParent(); root.traverse(o=>{ if(o.isInstancedMesh) o.dispose(); }); for(const m of mats) m.dispose?.(); for(const g of geos) g.dispose?.(); for(const t of texes) t.dispose?.(); [scene.background,scene.fog]=old } }
+  return { root, update, hazards, dispose(){ root.removeFromParent(); root.traverse(o=>{ if(o.isInstancedMesh) o.dispose(); }); for(const m of mats) m.dispose?.(); for(const g of geos) g.dispose?.(); for(const t of texes) t.dispose?.(); [scene.background,scene.fog]=old } }
 }
 
 const key = 'runningClouds.chapter3.cairo'

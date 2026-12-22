@@ -39,6 +39,7 @@ const MAP_AMBIENCE_VOLUME = 0.18;
 
 // Character SFX.
 const BOBO_LAUGH_SRC = '/audio/bobo-laugh.mp3';
+const SOFI_LAUGH_SRC = '/audio/sofi-laugh.mp3';
 const FALL_LOSE_SRC = '/audio/fall-lose.mp3';
 const RUN_LOOP_SRC = '/audio/run-gravel.mp3';
 
@@ -356,6 +357,7 @@ function boot() {
   let hasShownOpeningToast = false;
   let gateWarned = false;
   let midLaughPlayed = false;
+  let sofiLaugh400Played = false;
   let jumpBuffer = 0;
   let coyote = 0;
   let touchJumpHeld = false;
@@ -649,6 +651,7 @@ function boot() {
     hasShownOpeningToast = false;
     gateWarned = false;
     midLaughPlayed = false;
+    sofiLaugh400Played = false;
     touchJumpHeld = false;
     joystick.x = joystick.y = 0;
     joystick.pointerId = null;
@@ -894,6 +897,8 @@ function boot() {
     audio.win();
     if (selectedHero === 'bobo') {
       audio.playSfx(BOBO_LAUGH_SRC, { volume: 0.6 });
+    } else if (selectedHero === 'girl') {
+      audio.playSfx(SOFI_LAUGH_SRC, { volume: 0.8 });
     } else {
       audio.victoryLaugh(selectedHero);
     }
@@ -1610,44 +1615,85 @@ function boot() {
       }
     }
 
-    // --- Storm wisps (Skyway only) ---
-    if (chapter !== 'aswan' && invulnerable <= 0) {
-      const center = new THREE.Vector3(pcx, pcy, pcz);
-      for (let i = 0; i < world.hazards.length; i++) {
-        const h = world.hazards[i];
-        if (Math.abs(h.current.z - pcz) > 3) continue;
-        const dx = h.current.x - pcx;
-        const dy = h.current.y - pcy;
-        const dz = h.current.z - pcz;
-        if (dx * dx + dy * dy + dz * dz <= WISP_RADIUS * WISP_RADIUS) {
-          let nx = pcx - h.current.x;
-          let nz = pcz - h.current.z;
-          const len = Math.hypot(nx, nz) || 1;
-          nx /= len; nz /= len;
-          player.vel.x = nx * 7.4 + player.vel.x * 0.15;
-          player.vel.z = nz * 7.4 + player.vel.z * 0.15;
-          player.vel.y = 6.6;
-          player.grounded = false;
-          player.island = null;
-          coyote = 0;
-          jumpBuffer = 0;
-          invulnerable = 1.7;
-          shake = 0.36;
-          streak = 0;
-          streakTimer = 0;
-          const lost = Math.min(2, motesCollected);
-          if (lost > 0) {
-            motesCollected -= lost;
-            updateHud();
-            showToast(`A storm wisp brushes past - -${lost} sun mote${lost > 1 ? 's' : ''}`, 'bad', 2300);
-          } else {
-            showToast('A storm wisp brushes past - shake it off', 'bad', 2100);
+    // --- Hazards (chapter-specific) ---
+    if (invulnerable <= 0) {
+      if (chapter === 'skyway') {
+        const center = new THREE.Vector3(pcx, pcy, pcz);
+        for (let i = 0; i < world.hazards.length; i++) {
+          const h = world.hazards[i];
+          if (Math.abs(h.current.z - pcz) > 3) continue;
+          const dx = h.current.x - pcx;
+          const dy = h.current.y - pcy;
+          const dz = h.current.z - pcz;
+          if (dx * dx + dy * dy + dz * dz <= WISP_RADIUS * WISP_RADIUS) {
+            let nx = pcx - h.current.x;
+            let nz = pcz - h.current.z;
+            const len = Math.hypot(nx, nz) || 1;
+            nx /= len; nz /= len;
+            player.vel.x = nx * 7.4 + player.vel.x * 0.15;
+            player.vel.z = nz * 7.4 + player.vel.z * 0.15;
+            player.vel.y = 6.6;
+            player.grounded = false;
+            player.island = null;
+            coyote = 0;
+            jumpBuffer = 0;
+            invulnerable = 1.7;
+            shake = 0.36;
+            streak = 0;
+            streakTimer = 0;
+            const lost = Math.min(2, motesCollected);
+            if (lost > 0) {
+              motesCollected -= lost;
+              updateHud();
+              showToast(`A storm wisp brushes past - -${lost} sun mote${lost > 1 ? 's' : ''}`, 'bad', 2300);
+            } else {
+              showToast('A storm wisp brushes past - shake it off', 'bad', 2100);
+            }
+            world.burst(center, '#b487ff', '#ff8ee1', 22, 4.4);
+            flashScreen('radial-gradient(circle at 50% 55%, rgba(233,176,255,0.65), rgba(120,73,206,0.25))', 0.58, 460);
+            audio.hit();
+            hero.play('collision', { force: true, onEnd: () => { hero.play('idle', { force: true }); } });
+            break;
           }
-          world.burst(center, '#b487ff', '#ff8ee1', 22, 4.4);
-          flashScreen('radial-gradient(circle at 50% 55%, rgba(233,176,255,0.65), rgba(120,73,206,0.25))', 0.58, 460);
-          audio.hit();
-          hero.play('collision', { force: true, onEnd: () => { hero.play('idle', { force: true }); } });
-          break;
+        }
+      } else if (chapter === 'cairo' && gizaLevel && Array.isArray(gizaLevel.hazards)) {
+        const center = new THREE.Vector3(pcx, pcy, pcz);
+        for (let i = 0; i < gizaLevel.hazards.length; i++) {
+          const h = gizaLevel.hazards[i];
+          if (Math.abs(h.current.z - pcz) > 3) continue;
+          const dx = h.current.x - pcx;
+          const dy = h.current.y - pcy;
+          const dz = h.current.z - pcz;
+          if (dx * dx + dy * dy + dz * dz <= 1.35 * 1.35) {
+            let nx = pcx - h.current.x;
+            let nz = pcz - h.current.z;
+            const len = Math.hypot(nx, nz) || 1;
+            nx /= len; nz /= len;
+            player.vel.x = nx * 7.4 + player.vel.x * 0.15;
+            player.vel.z = nz * 7.4 + player.vel.z * 0.15;
+            player.vel.y = 6.6;
+            player.grounded = false;
+            player.island = null;
+            coyote = 0;
+            jumpBuffer = 0;
+            invulnerable = 1.7;
+            shake = 0.36;
+            streak = 0;
+            streakTimer = 0;
+            const lost = Math.min(2, motesCollected);
+            if (lost > 0) {
+              motesCollected -= lost;
+              updateHud();
+              showToast(`A pharaoh guardian knocks you back! -${lost} sun mote${lost > 1 ? 's' : ''}`, 'bad', 2300);
+            } else {
+              showToast('A pharaoh guardian knocks you back!', 'bad', 2100);
+            }
+            world.burst(center, '#ffcf7a', '#d7a44a', 18, 3.8);
+            flashScreen('radial-gradient(circle at 50% 55%, rgba(255,214,130,0.55), rgba(130,90,30,0.2))', 0.52, 420);
+            audio.hit();
+            hero.play('collision', { force: true, onEnd: () => { hero.play('idle', { force: true }); } });
+            break;
+          }
         }
       }
     }
@@ -1669,15 +1715,24 @@ function boot() {
       }
     }
 
+    if (!sofiLaugh400Played && selectedHero === 'girl' && maxDistance >= 400) {
+      sofiLaugh400Played = true;
+      audio.playSfx(SOFI_LAUGH_SRC, { volume: 0.72 });
+    }
+
     if (!hasShownOpeningToast && runTime > 0.75) {
       hasShownOpeningToast = true;
       showToast(chapter === 'cairo' ? 'Follow the sun motes across the Giza desert to the pyramids' : chapter === 'aswan' ? 'Follow the sun motes along the Nile to Abu Simbel' : 'Follow the sun motes to the golden gate', 'gold', 2600);
     }
-    if (chapter !== 'aswan' && !hasSeenWispMessage && player.pos.z < world.islands[7].cz + 7.5) {
+    if (chapter === 'skyway' && !hasSeenWispMessage && player.pos.z < world.islands[7].cz + 7.5) {
       hasSeenWispMessage = true;
       showToast('Storm wisps ahead - weave around them', '', 2500);
     }
-    if (chapter !== 'aswan' && !gateWarned && player.pos.z < GATE_Z + 62) {
+    if (chapter === 'cairo' && !hasSeenWispMessage && maxDistance > 80) {
+      hasSeenWispMessage = true;
+      showToast('Pharaoh guardians ahead - dodge them!', '', 2200);
+    }
+    if (chapter === 'skyway' && !gateWarned && player.pos.z < GATE_Z + 62) {
       gateWarned = true;
       showToast('The golden gate is close', 'gold', 2500);
     }
