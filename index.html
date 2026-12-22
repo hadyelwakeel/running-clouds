@@ -148,20 +148,13 @@
         </p>
 
         <div class="hero-select" aria-label="Choose your runner">
-          <div class="hero-select-head">
-            <div class="hero-select-label">
-              <span class="hero-select-line"></span>
-              <span>Choose your runner</span>
-              <span class="hero-select-line"></span>
-            </div>
-            <button id="startBtn" class="btn btn-primary start-game-btn" type="button">
-              <span>Start Game</span>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M5 12h14M13 6l6 6-6 6" />
-              </svg>
-            </button>
+          <div class="hero-select-label">
+            <span class="hero-select-line"></span>
+            <span>Choose your runner</span>
+            <span class="hero-select-line"></span>
           </div>
-          <div class="hero-cards">
+          <div class="hero-cards-row">
+            <div class="hero-cards">
             <button class="hero-card selected" type="button" data-hero="girl" aria-pressed="true" aria-label="Select Sofi">
               <span class="hero-card-glow"></span>
               <span class="hero-card-art">
@@ -201,6 +194,15 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>
               </span>
             </button>
+          </div>
+            <div class="hero-start-side">
+              <button id="startBtn" class="btn btn-primary start-game-btn" type="button">
+                <span>Start Game</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6" />
+                </svg>
+              </button>
+            </div>
           </div>
         </div>
 
