@@ -142,11 +142,16 @@ export async function createCairo(scene, url = './cairo/') {
   }
 
   // Monster sprites (from giza-monsters assets)
-  const loadFrames = async (folder, prefix, count=16) => {
+  const loadFrames = async (folder, prefix, count = 16) => {
     const out = [];
-    for (let i=1;i<=count;i++){
-      const name = prefix + '_' + String(i).padStart(2,'0') + '.png';
-      try { const t = await loader.loadAsync(url + 'monsters/' + folder + '/' + name); t.colorSpace = T.SRGBColorSpace; texes.push(t); out.push(t); } catch {}
+    const bases = [url + 'monsters/' + folder + '/', url.replace(/cairo\/?$/, 'giza/') + 'monsters/' + folder + '/'];
+    for (let i = 1; i <= count; i++) {
+      const name = prefix + '_' + String(i).padStart(2, '0') + '.png';
+      let loaded = null;
+      for (const base of bases) {
+        try { loaded = await loader.loadAsync(base + name); break; } catch {}
+      }
+      if (loaded) { loaded.colorSpace = T.SRGBColorSpace; texes.push(loaded); out.push(loaded); }
     }
     return out;
   };
