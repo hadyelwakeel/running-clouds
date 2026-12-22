@@ -979,7 +979,7 @@ let chapterSwitchToken = 0;
     updateHud();
     setBodyState('won');
     setScreen(ui.pauseScreen, false);
-    winRevealTimer = 0.6;
+    winRevealTimer = 2.8;
     cam.targetPitch = 0.24;
     cam.dist = 9.2;
     audio.setPaused(false);
