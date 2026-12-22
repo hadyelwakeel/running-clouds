@@ -3,6 +3,7 @@ import { createAtmosphere } from './atmosphere.js';
 import { createWorld, sampleGround, islandSurfaceY, GOAL_DISTANCE, GATE_Z } from './world.js';
 import * as Aswan from './Aswan.js';
 import * as Giza from './Giza.js';
+import * as Nile from './Nile.js';
 import { createHero, getHeroDefs } from './hero.js';
 import { createRashida } from './rashida.js';
 import { createAudio } from './audio.js';
@@ -29,6 +30,8 @@ const STORAGE_ASWAN_BEST = 'rc_aswan_best_distance_v1';
 const STORAGE_ASWAN_BEST_MOTES = 'rc_aswan_best_motes_v1';
 const STORAGE_GIZA_BEST = 'rc_giza_best_distance_v1';
 const STORAGE_GIZA_BEST_MOTES = 'rc_giza_best_motes_v1';
+const STORAGE_NILE_BEST = 'rc_nile_best_distance_v1';
+const STORAGE_NILE_BEST_MOTES = 'rc_nile_best_motes_v1';
 
 // Per-map background music (swap this per map/theme).
 const MAP_MUSIC_SRC = '/audio/map1-funny.mp3';
@@ -111,6 +114,7 @@ function boot() {
   world.group = world.group || scene; // skyway world adds directly to scene
   const savedChapter = storageGet(STORAGE_CHAPTER, 'skyway');
   let chapter =
+    savedChapter === 'nile' ? 'nile' :
     (savedChapter === 'cairo' && Giza.isCairoUnlocked()) ? 'cairo' :
     (savedChapter === 'aswan' && Aswan.isAswanUnlocked()) ? 'aswan' : 'skyway';
   {
@@ -134,11 +138,15 @@ let chapterSwitchToken = 0;
   let gizaMotesCollected = 0;
   let gizaGate = null;
   let gizaFinishArmed = false;
+  let nileLevel = null;
+  let nileLoadToken = 0;
+  let nileLaneLatch = 0;
+  let nileJumpLatch = false;
 
-  function chapterLength() { return chapter === 'cairo' ? Giza.length : chapter === 'aswan' ? Aswan.length : GOAL_DISTANCE; }
-  function chapterGoalZ() { return chapter === 'cairo' ? -Giza.length : chapter === 'aswan' ? -Aswan.length : GATE_Z; }
-  function chapterTotalMotes() { return chapter === 'cairo' ? Giza.motes.length : chapter === 'aswan' ? Aswan.motes.length : world.totalMotes; }
-  function chapterCollected() { return chapter === 'cairo' ? gizaMotesCollected : chapter === 'aswan' ? aswanMotesCollected : motesCollected; }
+  function chapterLength() { return chapter === 'nile' ? Nile.length : chapter === 'cairo' ? Giza.length : chapter === 'aswan' ? Aswan.length : GOAL_DISTANCE; }
+  function chapterGoalZ() { return chapter === 'nile' ? -Nile.length : chapter === 'cairo' ? -Giza.length : chapter === 'aswan' ? -Aswan.length : GATE_Z; }
+  function chapterTotalMotes() { return chapter === 'nile' ? Nile.coins.length : chapter === 'cairo' ? Giza.motes.length : chapter === 'aswan' ? Aswan.motes.length : world.totalMotes; }
+  function chapterCollected() { return chapter === 'nile' ? (nileLevel ? nileLevel.score : 0) : chapter === 'cairo' ? gizaMotesCollected : chapter === 'aswan' ? aswanMotesCollected : motesCollected; }
 
   function currentMusic() {
     // Giza always uses its own GIZA_MUSIC_MIX (see applyMusicForContext),
@@ -576,6 +584,7 @@ let chapterSwitchToken = 0;
   }
 
   function bestKeysFor(ch) {
+    if (ch === 'nile') return { d: STORAGE_NILE_BEST, m: STORAGE_NILE_BEST_MOTES };
     if (ch === 'cairo') return { d: STORAGE_GIZA_BEST, m: STORAGE_GIZA_BEST_MOTES };
     if (ch === 'aswan') return { d: STORAGE_ASWAN_BEST, m: STORAGE_ASWAN_BEST_MOTES };
     return { d: STORAGE_BEST, m: STORAGE_BEST_MOTES };
@@ -627,7 +636,7 @@ let chapterSwitchToken = 0;
     if (cairoUnlocked && !Giza.isCairoUnlocked()) { try { Giza.onCairoVictory(); } catch {} }
     for (const card of ui.chapterCards) {
       const ch = card.dataset.chapter;
-      const locked = (ch === 'aswan' && !aswanUnlocked) || (ch === 'cairo' && !Giza.isCairoUnlocked());
+      const locked = ch !== 'nile' && ((ch === 'aswan' && !aswanUnlocked) || (ch === 'cairo' && !Giza.isCairoUnlocked()));
       const selected = ch === chapter;
       card.classList.toggle('locked', locked);
       card.classList.toggle('selected', selected);
@@ -645,6 +654,8 @@ let chapterSwitchToken = 0;
     }
     if (ui.startMotes) ui.startMotes.innerHTML = `<b>${chapterTotalMotes()}</b> sun motes`;
     if (ui.moteTotal) ui.moteTotal.textContent = `/ ${chapterTotalMotes()}`;
+    const motesLabel = document.querySelector('.motes-card .hud-label');
+    if (motesLabel) motesLabel.textContent = chapter === 'nile' ? 'Gold coins' : 'Sun motes';
     refreshBestBadge();
   }
 
@@ -696,6 +707,26 @@ let chapterSwitchToken = 0;
 
   // ————————————————————————————— Run lifecycle —————————————————————————————
   function resetPlayerToStart() {
+    if (chapter === 'nile') {
+      player.pos.set(0, 0, 0);
+      player.vel.set(0, 0, 0);
+      player.grounded = true;
+      player.heading = 0;
+      player.headingTarget = 0;
+      player.island = null;
+      player.speed = 0;
+      player.landImpact = 0;
+      checkpoint.islandIndex = 0;
+      checkpoint.x = 0; checkpoint.z = 0; checkpoint.y = 0;
+      nileLaneLatch = 0; nileJumpLatch = false;
+      hero.group.position.set(0, 0.5, 0.6);
+      hero.group.rotation.y = 0;
+      hero.setVisible(true);
+      hero.reset();
+      hero.play('idle', { force: true });
+      applyChapterVisuals();
+      return;
+    }
     if (chapter === 'aswan' || chapter === 'cairo') {
       const startPlat = chapter === 'cairo' ? Giza.platforms[0] : Aswan.platforms[0];
       const sx = startPlat.x;
@@ -748,6 +779,7 @@ let chapterSwitchToken = 0;
     motesCollected = 0;
     if (chapter === 'aswan') resetAswanRunState();
     if (chapter === 'cairo') resetGizaRunState();
+    if (chapter === 'nile' && nileLevel) nileLevel.reset();
     maxDistance = 0;
     streak = 0;
     streakTimer = 0;
@@ -819,12 +851,16 @@ let chapterSwitchToken = 0;
   function applyChapterVisuals() {
     const isAswan = chapter === 'aswan' && !!aswanLevel;
     const isGiza = chapter === 'cairo' && !!gizaLevel;
-    if (world.root) world.root.visible = !(isAswan || isGiza);
+    const isNile = chapter === 'nile' && !!nileLevel;
+    if (world.root) world.root.visible = !(isAswan || isGiza || isNile);
     if (aswanLevel && aswanLevel.root) aswanLevel.root.visible = isAswan;
     if (gizaLevel && gizaLevel.root) gizaLevel.root.visible = isGiza;
+    if (nileLevel && nileLevel.root) nileLevel.root.visible = isNile;
     if (aswanMoteGroup) aswanMoteGroup.visible = isAswan;
     if (gizaMoteGroup) gizaMoteGroup.visible = isGiza;
-    if (!isAswan && !isGiza) {
+    if (rashida && rashida.mesh) rashida.mesh.visible = !isNile;
+    hero.group.scale.setScalar(isNile ? 0.52 : 1);
+    if (!isAswan && !isGiza && !isNile) {
       scene.background = new THREE.Color(0x9ac6ff);
       scene.fog = new THREE.FogExp2(0xbfd9ff, 0.0062);
     }
@@ -882,6 +918,31 @@ let chapterSwitchToken = 0;
     }
   }
 
+  async function loadNileChapter() {
+    const token = ++nileLoadToken;
+    if (nileLevel) { applyChapterVisuals(); return true; }
+    try {
+      showToast('Loading Nile River...', 'gold', 1200);
+      const level = await Nile.createNile(scene, import.meta.env.BASE_URL + 'assets/', { difficulty });
+      if (token !== nileLoadToken) { try { level.dispose(); } catch {} return false; }
+      if (chapter !== 'nile') { try { level.dispose(); } catch {} return false; }
+      nileLevel = level;
+      applyChapterVisuals();
+      syncChapterUi();
+      return true;
+    } catch (err) {
+      console.error('Failed to load Nile River:', err);
+      if (token === nileLoadToken && chapter === 'nile') {
+        chapter = 'skyway';
+        storageSet(STORAGE_CHAPTER, 'skyway');
+        applyChapterVisuals();
+        syncChapterUi();
+        showToast('Nile River failed to load. Tap it to retry.', 'warn', 3200);
+      }
+      return false;
+    }
+  }
+
   async function setChapter(next, { persist = true } = {}) {
     if (next === 'aswan' && !Aswan.isAswanUnlocked()) {
       showToast('Complete Skyway to unlock Aswan.', 'warn', 2200);
@@ -905,9 +966,14 @@ let chapterSwitchToken = 0;
       const ok = await loadGizaChapter();
       if (token !== chapterSwitchToken) return false;
       if (!ok) return false;
+    } else if (chapter === 'nile') {
+      const ok = await loadNileChapter();
+      if (token !== chapterSwitchToken) return false;
+      if (!ok) return false;
     } else {
       aswanLoadToken++; // invalidate stale loads
       gizaLoadToken++;
+      nileLoadToken++;
     }
     if (token !== chapterSwitchToken) return false;
     applyChapterVisuals();
@@ -926,6 +992,10 @@ let chapterSwitchToken = 0;
     }
     if (chapter === 'cairo' && !gizaLevel) {
       const ok = await loadGizaChapter();
+      if (!ok) return;
+    }
+    if (chapter === 'nile' && !nileLevel) {
+      const ok = await loadNileChapter();
       if (!ok) return;
     }
     setScreen(ui.settingsScreen, false);
@@ -999,10 +1069,12 @@ let chapterSwitchToken = 0;
   function triggerWin() {
     if (state !== 'playing') return;
     maxDistance = chapterLength();
-    const g = (chapter === 'cairo') ? gizaGroundAt(player.pos.x, player.pos.z, 0.28) : (chapter === 'aswan') ? aswanGroundAt(player.pos.x, player.pos.z, 0.28) : sampleGround(world.islands, player.pos.x, player.pos.z, 0.28);
-    if (g) {
-      player.pos.y = g.y;
-      player.grounded = true;
+    if (chapter !== 'nile') {
+      const g = (chapter === 'cairo') ? gizaGroundAt(player.pos.x, player.pos.z, 0.28) : (chapter === 'aswan') ? aswanGroundAt(player.pos.x, player.pos.z, 0.28) : sampleGround(world.islands, player.pos.x, player.pos.z, 0.28);
+      if (g) {
+        player.pos.y = g.y;
+        player.grounded = true;
+      }
     }
     player.vel.set(0, 0, 0);
     player.speed = 0;
@@ -1591,6 +1663,7 @@ let chapterSwitchToken = 0;
         difficulty = next;
         storageSet(STORAGE_DIFFICULTY, difficulty);
         if (aswanLevel && aswanLevel.setBossDifficulty) aswanLevel.setBossDifficulty(difficulty);
+        if (nileLevel && nileLevel.setDifficulty) nileLevel.setDifficulty(difficulty);
         syncSettingsUi();
         audio.click();
         // apply immediately for next run / current run health cap
@@ -1695,7 +1768,70 @@ let chapterSwitchToken = 0;
     return player.hp <= 0;
   }
 
+  function simulateNile(dt) {
+    if (!nileLevel) return;
+    const input = readInput();
+    const laneDir = input.x > 0.35 ? 1 : input.x < -0.35 ? -1 : 0;
+    let laneDelta = 0;
+    if (laneDir && laneDir !== nileLaneLatch) laneDelta = laneDir;
+    nileLaneLatch = laneDir;
+    const jumpNow = pressed.has('Space') || pressed.has('ArrowUp') || pressed.has('KeyW') || touchJumpHeld;
+    const doJump = jumpNow && !nileJumpLatch;
+    nileJumpLatch = jumpNow;
+
+    const prevScore = nileLevel.score;
+    const ev = nileLevel.stepBoat(dt, { laneDelta, jump: doJump }, elapsed);
+    player.pos.copy(nileLevel.playerPos);
+    player.vel.set(0, 0, -ev.distance);
+    player.speed = ev.finished ? 0 : 1;
+    maxDistance = Math.max(maxDistance, ev.distance);
+    cam.targetYaw = 0;
+    cam.targetPitch = 0.19;
+    audio.stopRunLoop();
+    shake = Math.max(shake, ev.hitRock ? 0.35 : 0);
+
+    if (ev.score !== prevScore) {
+      audio.collect(ev.score - 1);
+      popMoteCard();
+      updateHud();
+    }
+    if (ev.hitMonster && invulnerable <= 0) {
+      invulnerable = hitInvulnForDifficulty();
+      shake = 0.42;
+      streak = 0;
+      streakTimer = 0;
+      player.hp = Math.max(0, player.hp - 1);
+      updateHearts();
+      world.burst(new THREE.Vector3(player.pos.x, player.pos.y + 0.8, player.pos.z), '#7ad3a8', '#d7c27a', 18, 3.6);
+      flashScreen('radial-gradient(circle at 50% 55%, rgba(255,180,90,0.55), rgba(40,110,95,0.28))', 0.5, 420);
+      if (selectedHero === 'girl') audio.playSfx(SOFI_HIT_SRC, { volume: 0.85 }); else audio.hit();
+      audio.playSfx(CROC_SOUND_SRC, { volume: 0.38 });
+      hero.play('collision', { force: true, onEnd: () => { if (state === 'playing') hero.play('idle', { force: true }); } });
+      if (player.hp <= 0) { triggerGameOver('A river monster knocked you out!'); return; }
+      showToast(`River monster hit! ${player.hp} heart${player.hp === 1 ? '' : 's'} left`, 'bad', 1800);
+    }
+
+    // Player sits in the boat, back to camera, throughout the river.
+    if (!ev.finished) {
+      hero.setVisible(invulnerable <= 0 || invulnerable > 1.2 || Math.sin(elapsed * 34) > -0.35);
+      hero.group.scale.setScalar(0.52);
+      hero.group.position.set(player.pos.x, 0.5 + player.pos.y, player.pos.z + 0.6);
+      hero.group.rotation.y = 0;
+      hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: false, viewSector: 'back', moveRight: 0 }, camera);
+    } else {
+      // Moored at the shore: the player steps onto the wooden dock.
+      hero.setVisible(true);
+      hero.group.scale.setScalar(1);
+      hero.group.position.set(0, 0.2, -716);
+      hero.group.rotation.y = 0;
+      hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: true, viewSector: 'front', moveRight: 0 }, camera);
+      triggerWin();
+    }
+    updateHud();
+  }
+
   function simulate(dt) {
+    if (chapter === 'nile') { simulateNile(dt); return; }
     invulnerable = Math.max(0, invulnerable - dt);
     streakTimer -= dt;
     if (streakTimer <= 0) streak = 0;
@@ -2243,9 +2379,11 @@ let chapterSwitchToken = 0;
       cam.focus.z + Math.cos(cam.yaw) * cp * cam.dist,
     );
 
-    // Keep the lens just above the terrain even at low pitch.
-    const below = sampleGround(world.islands, _camDesired.x, _camDesired.z, -0.9);
-    if (below && _camDesired.y < below.y + 0.75) _camDesired.y = below.y + 0.75;
+    // Keep the lens just above the terrain even at low pitch (Nile has open water).
+    if (chapter !== 'nile') {
+      const below = sampleGround(world.islands, _camDesired.x, _camDesired.z, -0.9);
+      if (below && _camDesired.y < below.y + 0.75) _camDesired.y = below.y + 0.75;
+    }
 
     camera.position.copy(_camDesired);
 
@@ -2368,8 +2506,9 @@ let chapterSwitchToken = 0;
       }, camera);
       if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(Math.max(0, -player.pos.z), elapsed, dt, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
       else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed, dt, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
+      else if (chapter === 'nile') { if (nileLevel) nileLevel.updateVisuals(elapsed); }
       else { world.update(dt, elapsed, player.pos); }
-      updateRashida(dt);
+      if (chapter !== 'nile') updateRashida(dt);
       updateHud();
     } else if (state === 'title') {
       hero.group.position.copy(player.pos);
@@ -2385,8 +2524,9 @@ let chapterSwitchToken = 0;
       computeFollowCamera(dt, true, false);
       if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(0, elapsed, 0, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
       else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(0, elapsed, 0, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
+      else if (chapter === 'nile') { if (nileLevel) nileLevel.updateVisuals(elapsed); }
       else { world.update(dt, elapsed, player.pos); }
-      updateRashida(dt);
+      if (chapter !== 'nile') updateRashida(dt);
     } else if (state === 'paused') {
       // Keep current pose; just billboard to camera.
       const pauseYawDiff = Math.atan2(Math.sin(cam.yaw - player.heading), Math.cos(cam.yaw - player.heading));
@@ -2404,9 +2544,10 @@ let chapterSwitchToken = 0;
       if (hero.mode !== 'win') hero.play('win', { force: true });
       hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: true }, camera);
       if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(Math.max(0, -player.pos.z), elapsed, dt, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); } else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed, dt, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
+      else if (chapter === 'nile') { if (nileLevel) nileLevel.updateVisuals(elapsed); }
       else { world.update(dt, elapsed, player.pos); }
       computeFollowCamera(dt, false, true);
-      updateRashida(dt);
+      if (chapter !== 'nile') updateRashida(dt);
       if (winRevealTimer > 0) {
         winRevealTimer -= dt;
         if (winRevealTimer <= 0) showWinScreen();
