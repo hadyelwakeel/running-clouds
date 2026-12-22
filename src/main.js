@@ -2002,16 +2002,16 @@ let chapterSwitchToken = 0;
     // --- Final Aswan boss: fire-breathing crocodile at 680 m ---
     if (chapter === 'aswan' && aswanLevel && aswanLevel.boss) {
       const boss = aswanLevel.boss;
-      // Same crocodile SFX used by the Aswan guards, for boss activation and fire tells.
-      if (!boss._sfxActivated) {
-        boss._sfxActivated = true;
-        audio.playSfx(CROC_SOUND_SRC, { volume: 0.36 });
-      }
-      if (boss.warningCount !== boss._sfxWarnCount) {
-        boss._sfxWarnCount = boss.warningCount;
-        audio.playSfx(CROC_SOUND_SRC, { volume: 0.45 });
-      }
       if (!boss.defeated && boss.active) {
+        // Same crocodile SFX used by the Aswan guards, only once the boss is near.
+        if (!boss._sfxActivated) {
+          boss._sfxActivated = true;
+          audio.playSfx(CROC_SOUND_SRC, { volume: 0.36 });
+        }
+        if (boss.warningCount !== boss._sfxWarnCount) {
+          boss._sfxWarnCount = boss.warningCount;
+          audio.playSfx(CROC_SOUND_SRC, { volume: 0.45 });
+        }
         // Block the road until the boss is beaten.
         if (player.pos.z < boss.blockLineZ) {
           player.pos.z = boss.blockLineZ;
