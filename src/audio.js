@@ -71,6 +71,26 @@ export function createAudio() {
       if (p && typeof p.catch === 'function') p.catch(() => {});
     } catch {}
   }
+  function playTrackedSfx(src, { volume = 0.8 } = {}) {
+    if (!src) return null;
+    ensure();
+    try {
+      let base = sfxCache.get(src);
+      if (!base) {
+        base = new Audio(src);
+        base.preload = 'auto';
+        sfxCache.set(src, base);
+      }
+      const inst = base.cloneNode();
+      inst.volume = Math.max(0, Math.min(1, volume));
+      inst.muted = muted;
+      const p = inst.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+      return inst;
+    } catch {
+      return null;
+    }
+  }
 
   function ensure() {
     if (ctx) {
@@ -524,6 +544,7 @@ export function createAudio() {
     pauseAmbienceTrack,
     stopAmbienceTrack,
     playSfx,
+    playTrackedSfx,
     setRunLoop,
     startRunLoop,
     stopRunLoop,

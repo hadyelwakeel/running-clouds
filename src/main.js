@@ -42,6 +42,7 @@ const BOBO_LAUGH_SRC = '/audio/bobo-laugh.mp3';
 const SOFI_LAUGH_SRC = '/audio/sofi-laugh.mp3';
 const SOFI_HIT_SRC = '/audio/sofi-hit.mp3';
 const RASHIDA_GOAT_SRC = '/audio/rashida-goat.mp3';
+const CROC_SOUND_SRC = '/audio/crocodile-sound.mp3';
 const FALL_LOSE_SRC = '/audio/fall-lose.mp3';
 const RUN_LOOP_SRC = '/audio/run-gravel.mp3';
 
@@ -1825,6 +1826,45 @@ let chapterSwitchToken = 0;
             showToast(`Hit! ${player.hp} heart${player.hp === 1 ? '' : 's'} left`, 'bad', 1800);
             break;
           }
+        }
+      }
+    }
+
+    // --- Crocodile proximity sound (Aswan) ---
+    if (state === 'playing' && chapter === 'aswan' && aswanLevel && Array.isArray(aswanLevel.crocodiles)) {
+      for (let i = 0; i < aswanLevel.crocodiles.length; i++) {
+        const c = aswanLevel.crocodiles[i];
+        if (!c || !c.group) continue;
+        const dx = c.current.x - player.pos.x;
+        const dz = c.current.z - player.pos.z;
+        const dist = Math.hypot(dx, dz);
+        c._soundCooldown = Math.max(0, (c._soundCooldown || 0) - dt);
+        const near = dist < 9.5;
+        const veryNear = dist < 5.5;
+
+        if (near && !c._soundPlayed && c._soundCooldown <= 0 && c.group.visible) {
+          c._sound = audio.playTrackedSfx ? audio.playTrackedSfx(CROC_SOUND_SRC, { volume: veryNear ? 0.42 : 0.26 }) : null;
+          if (!c._sound) { audio.playSfx(CROC_SOUND_SRC, { volume: veryNear ? 0.42 : 0.26 }); }
+          c._soundPlayed = true;
+          c._soundCooldown = 7 + Math.random() * 4; // don't repeat too often
+        }
+
+        if (c._sound) {
+          // fade volume by distance while playing
+          const vol = dist < 4 ? 0.48 : dist < 7 ? 0.32 : dist < 10 ? 0.16 : 0.04;
+          try { c._sound.volume = Math.max(0, Math.min(0.5, vol)); } catch {}
+          if (dist > 12 || c._sound.ended) {
+            try { if (dist > 12) { c._sound.volume = 0.02; } } catch {}
+          }
+          if (c._sound.ended || dist > 14) {
+            try { c._sound.pause(); } catch {}
+            c._sound = null;
+          }
+        }
+
+        // allow a new sound only after player has moved away/passed and cooldown elapsed
+        if (!near && dist > 12) {
+          c._soundPlayed = false;
         }
       }
     }
