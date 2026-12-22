@@ -161,7 +161,9 @@ export async function createCairo(scene, url = './cairo/') {
   const camelFrames = await loadFrames('camel','camel',20);
 
   function makeSprite(frames, scale=2.6){
-    const mat = new T.SpriteMaterial({ map: frames[0] || null, transparent:true });
+    // depthWrite:false keeps the transparent background from occluding the player
+    // billboard (which renders with renderOrder 10 and depthTest:true).
+    const mat = new T.SpriteMaterial({ map: frames[0] || null, transparent:true, depthWrite:false, alphaTest:0.02 });
     mats.add(mat);
     const sp = new T.Sprite(mat);
     sp.scale.set(scale, scale, 1);

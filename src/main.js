@@ -40,6 +40,15 @@ const MAP_AMBIENCE_VOLUME = 0.18;
 const DESERT_WIND_SRC = '/audio/wind-desert.mp3';
 const DESERT_WIND_VOLUME = 0.10;
 
+// Giza (Cairo chapter) layered background music: quiet looping mix with soft crossfades.
+// Levels are deliberately low so the three tracks blend without overpowering SFX.
+const GIZA_MIX_VOLUME = MAP_MUSIC_VOLUME;
+const GIZA_MUSIC_MIX = [
+  { src: '/audio/giza-mother-earth.mp3', volume: 0.50 },
+  { src: '/audio/giza-war-drums.mp3', volume: 0.24 },
+  { src: '/audio/giza-forgotten-keep.mp3', volume: 0.22 },
+];
+
 // Character SFX.
 const BOBO_LAUGH_SRC = '/audio/bobo-laugh.mp3';
 const SOFI_LAUGH_SRC = '/audio/sofi-laugh.mp3';
@@ -146,9 +155,14 @@ let chapterSwitchToken = 0;
   }
 
   function applyMusicForContext() {
-    const m = currentMusic();
     const sliderRaw = ui && ui.musicVolume ? Number(ui.musicVolume.value) : NaN;
     const slider = Number.isFinite(sliderRaw) ? Math.max(0, Math.min(100, sliderRaw)) / 100 : null;
+    if (chapter === 'cairo') {
+      audio.setMusicMix(GIZA_MUSIC_MIX, { volume: slider == null ? GIZA_MIX_VOLUME : slider });
+      if (state === 'playing' && !audio.isMuted()) audio.playMusic();
+      return;
+    }
+    const m = currentMusic();
     const scale = m.src === BAKKAR_ASWAN_MUSIC_SRC ? (BAKKAR_ASWAN_MUSIC_VOLUME / MAP_MUSIC_VOLUME) : 1;
     const volume = slider == null ? m.volume : slider * scale;
     audio.setMusic(m.src, { volume, loop: true });
@@ -1521,6 +1535,10 @@ let chapterSwitchToken = 0;
 
   ui.musicVolume.addEventListener('input', (e) => {
     const v = Math.max(0, Math.min(100, Number(e.target.value))) / 100;
+    if (chapter === 'cairo') {
+      audio.setMixVolume(v);
+      return;
+    }
     const m = currentMusic();
     const scale = m.src === BAKKAR_ASWAN_MUSIC_SRC ? (BAKKAR_ASWAN_MUSIC_VOLUME / MAP_MUSIC_VOLUME) : 1;
     audio.setMusic(m.src, { volume: v * scale, loop: true });

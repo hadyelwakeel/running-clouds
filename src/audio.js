@@ -20,6 +20,23 @@ export function createAudio() {
   let ambienceBaseVolume = 0.22;
   let ambienceWanted = false;
 
+  // Optional low-level multi-track music mix (Giza): looping layers, soft crossfades.
+  let mixLayers = [];
+  let mixWanted = false;
+  let mixVolumeScale = 1;
+  let mixStep = 0;
+  let mixTickTimer = null;
+  let mixRotateTimer = null;
+  let paused = false;
+  const MIX_EMPHASIS = [
+    [1.0, 0.55, 0.22], // melody forward, drums & keep underneath
+    [0.72, 1.0, 0.30], // war drums forward
+    [0.68, 0.46, 1.0], // forgotten-keep forward
+  ];
+  const MIX_FADE_RATE = 0.14; // per 120ms tick => ~1.5s smooth crossfade
+  const MIX_STEP_MS = 13000;
+  const MIX_TICK_MS = 120;
+
   // Looping run SFX (footsteps).
   let runLoop = null;
   let runLoopSrc = '';
@@ -268,6 +285,112 @@ export function createAudio() {
     }
   }
 
+  // ————————————————————————— Multi-track music mix —————————————————————————
+  function applyMixTargets() {
+    const weights = MIX_EMPHASIS[mixStep % MIX_EMPHASIS.length];
+    mixLayers.forEach((layer, i) => {
+      layer.target = Math.max(0, Math.min(1, layer.base * weights[i % weights.length] * mixVolumeScale));
+      layer.el.muted = muted;
+    });
+  }
+
+  function clearMixTimer() {
+    if (mixTickTimer !== null) { clearInterval(mixTickTimer); mixTickTimer = null; }
+    if (mixRotateTimer !== null) { clearInterval(mixRotateTimer); mixRotateTimer = null; }
+  }
+
+  function mixTick() {
+    for (const layer of mixLayers) {
+      const next = layer.el.volume + (layer.target - layer.el.volume) * MIX_FADE_RATE;
+      layer.el.volume = Math.abs(next - layer.target) < 0.002 ? layer.target : next;
+      layer.el.muted = muted;
+    }
+  }
+
+  function startMix() {
+    if (!mixLayers.length || paused) return;
+    mixWanted = true;
+    applyMixTargets();
+    for (const layer of mixLayers) {
+      layer.el.loop = true;
+      layer.el.muted = muted;
+      const p = layer.el.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+    clearMixTimer();
+    mixTickTimer = setInterval(mixTick, MIX_TICK_MS);
+    mixRotateTimer = setInterval(() => {
+      mixStep = (mixStep + 1) % MIX_EMPHASIS.length;
+      applyMixTargets();
+    }, MIX_STEP_MS);
+  }
+
+  function pauseMix() {
+    mixWanted = false;
+    clearMixTimer();
+    for (const layer of mixLayers) layer.el.pause();
+  }
+
+  function stopMix() {
+    pauseMix();
+    for (const layer of mixLayers) {
+      try { layer.el.currentTime = 0; } catch {}
+      layer.el.volume = 0;
+      layer.target = 0;
+    }
+    mixStep = 0;
+  }
+
+  function clearMusicMix() {
+    stopMix();
+    mixLayers = [];
+  }
+
+  function setMusicMix(tracks, opts = {}) {
+    if (!Array.isArray(tracks) || !tracks.length) {
+      clearMusicMix();
+      return;
+    }
+    mixVolumeScale = typeof opts.volume === 'number' ? Math.max(0, Math.min(1, opts.volume)) : 1;
+    const old = mixLayers;
+    const next = [];
+    for (let i = 0; i < tracks.length; i++) {
+      const t = tracks[i];
+      if (!t || !t.src) continue;
+      let layer = old.find((l) => l.src === t.src);
+      if (!layer) {
+        const el = new Audio();
+        el.preload = 'auto';
+        el.crossOrigin = 'anonymous';
+        el.src = t.src;
+        el.loop = true;
+        el.volume = 0;
+        el.muted = muted;
+        layer = { el, src: t.src, base: 0, target: 0 };
+      }
+      layer.base = typeof t.volume === 'number' ? Math.max(0, Math.min(1, t.volume)) : 0.2;
+      next.push(layer);
+    }
+    for (const layer of old) {
+      if (!next.includes(layer)) {
+        layer.el.pause();
+        layer.el.volume = 0;
+      }
+    }
+    mixLayers = next;
+    mixStep = 0;
+    applyMixTargets();
+    // Avoid doubling with the legacy single-track music element.
+    if (music) { music.pause(); musicWanted = false; }
+    if (mixWanted) startMix();
+  }
+
+  function setMixVolume(volume) {
+    mixVolumeScale = typeof volume === 'number' ? Math.max(0, Math.min(1, volume)) : 1;
+    applyMixTargets();
+    if (mixTickTimer === null && mixWanted && !paused) mixTickTimer = setInterval(mixTick, MIX_TICK_MS);
+  }
+
   function syncAmbienceTrack() {
     if (!ambienceTrack) return;
     ambienceTrack.muted = muted;
@@ -283,6 +406,7 @@ export function createAudio() {
     const vol = typeof opts.volume === 'number' ? opts.volume : 0.45;
     const loop = opts.loop !== false;
     musicBaseVolume = vol;
+    clearMusicMix();
     if (!next) {
       stopMusic();
       musicSrc = '';
@@ -304,18 +428,21 @@ export function createAudio() {
   }
 
   function playMusic() {
+    if (mixLayers.length) { startMix(); return; }
     if (!music || !musicSrc) return;
     musicWanted = true;
     syncMusic();
   }
 
   function pauseMusic() {
+    if (mixLayers.length) pauseMix();
     if (!music) return;
     musicWanted = false;
     music.pause();
   }
 
   function stopMusic() {
+    stopMix();
     if (!music) return;
     musicWanted = false;
     music.pause();
@@ -366,7 +493,26 @@ export function createAudio() {
     try { ambienceTrack.currentTime = 0; } catch {}
   }
 
-  function setPaused(paused) {
+  function setPaused(isNowPaused) {
+    paused = !!isNowPaused;
+    if (mixLayers.length) {
+      if (paused) clearMixTimer();
+      for (const layer of mixLayers) {
+        if (paused) layer.el.pause();
+        else if (mixWanted) {
+          layer.el.muted = muted;
+          const p = layer.el.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+      }
+      if (!paused && mixWanted && mixTickTimer === null) {
+        mixTickTimer = setInterval(mixTick, MIX_TICK_MS);
+        mixRotateTimer = setInterval(() => {
+          mixStep = (mixStep + 1) % MIX_EMPHASIS.length;
+          applyMixTargets();
+        }, MIX_STEP_MS);
+      }
+    }
     if (ctx && ambienceGain) {
       const t = now();
       ambienceGain.gain.cancelScheduledValues(t);
@@ -395,6 +541,7 @@ export function createAudio() {
     }
     ensure();
     if (music) music.muted = muted;
+    for (const layer of mixLayers) layer.el.muted = muted;
     if (ambienceTrack) ambienceTrack.muted = muted;
     if (runLoop) runLoop.muted = muted;
     return muted;
@@ -536,6 +683,9 @@ export function createAudio() {
     fallCry,
     victoryLaugh,
     setMusic,
+    setMusicMix,
+    setMixVolume,
+    clearMusicMix,
     playMusic,
     pauseMusic,
     stopMusic,
