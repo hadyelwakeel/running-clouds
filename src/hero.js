@@ -71,24 +71,6 @@ export function createHero(initialId = 'girl') {
   // and collision body while keeping the character readable.
   const DISPLAY_HEIGHT = 2.05;
 
-// Optional front-run sequence (boy facing camera). Loaded once.
-let boyFrontRunTextures = null;
-let boyFrontRunFrame = 0;
-let boyFrontRunClock = 0;
-function getBoyFrontRunTextures() {
-  if (boyFrontRunTextures) return boyFrontRunTextures;
-  const loader = new THREE.TextureLoader();
-  boyFrontRunTextures = Array.from({ length: 8 }, (_, i) => {
-    const n = String(i + 1).padStart(2, '0');
-    const t = loader.load((import.meta.env.BASE_URL || '/') + 'assets/boy-frontrun/boy_frontrun_' + n + '.png');
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.minFilter = THREE.LinearFilter;
-    t.magFilter = THREE.LinearFilter;
-    t.generateMipmaps = false;
-    return t;
-  });
-  return boyFrontRunTextures;
-}
   const DISPLAY_WIDTH = DISPLAY_HEIGHT * (3 / 4);
 
   const geometry = new THREE.PlaneGeometry(DISPLAY_WIDTH, DISPLAY_HEIGHT);
@@ -181,11 +163,9 @@ function getBoyFrontRunTextures() {
 
   function preloadHero(id) {
     const hid = HEROES[id] ? id : 'girl';
-    // Start the backward-facing set loading with everything else, so the first
-    // backward step never decodes 8 full-size textures mid-run.
-    if (hid === 'girl') getBoyFrontRunTextures();
     const sheets = [...STATES];
-    // Bakkar directional sheets are loaded on demand (only when matching camera).
+    // Preload directional sheets too so back/side/front switches don't stick on fallbacks.
+    if (hid === 'bakkar') sheets.push(...BAKKAR_EXTRA_SHEETS);
     return Promise.all(sheets.map((s) => ensureTexture(hid, s)));
   }
 
@@ -204,7 +184,9 @@ function getBoyFrontRunTextures() {
   const _scratchOffset = new THREE.Vector2();
 
   function setSheet(state, index = 0) {
-    const next = getTexture(heroId, state) || getTexture(heroId, 'jump') || getTexture(heroId, 'run');
+    const exact = getTexture(heroId, state);
+    if (!exact) ensureTexture(heroId, state); // lazy-load missing directional sheets
+    const next = exact || getTexture(heroId, 'jump') || getTexture(heroId, 'run');
     if (next) {
       if (material.map !== next) {
         material.map = next;
@@ -213,7 +195,9 @@ function getBoyFrontRunTextures() {
       next.repeat.set(FRAME_W, FRAME_H);
       syncMeshVisibility();
     }
-    currentSheet = state;
+    // Only mark the requested sheet as current when we actually have it,
+    // so a missing/late-loading sheet keeps retrying instead of getting stuck.
+    if (exact) currentSheet = state;
     applyFrame(index);
   }
 
@@ -340,8 +324,18 @@ function getBoyFrontRunTextures() {
 
     const frontView = !!state.frontView;
     const speed = state.speed || 0;
-    const speedRatio = Math.max(0, Math.min(1.25, speed / 8.8));
+    const speedRatio = Math.max(0, Math.min(1.25, speed / 7.8));
     const viewSector = state.viewSector || (frontView ? 'front' : 'back'); // front|right|back|left
+    const moveRight = typeof state.moveRight === 'number' ? state.moveRight : 0;
+
+    // Default facing for non-Bakkar heroes (Bakkar has explicit directional sheets/overrides).
+    if (heroId !== 'bakkar') {
+      if (Math.abs(moveRight) > 0.12) {
+        mesh.scale.x = moveRight > 0 ? -1 : 1;
+      } else if (speed < 0.2) {
+        // keep last facing when idle
+      }
+    }
 
     if (mode === 'jump') {
       const vy = state.vy || 0;
@@ -360,6 +354,7 @@ function getBoyFrontRunTextures() {
         else applyFrame(pose);
         if (viewSector === 'left') mesh.scale.x = -Math.abs(mesh.scale.x || 1);
         else if (viewSector === 'right') mesh.scale.x = Math.abs(mesh.scale.x || 1);
+        else mesh.scale.x = Math.abs(mesh.scale.x || 1);
         return;
       }
 
@@ -405,21 +400,6 @@ function getBoyFrontRunTextures() {
       }
 
       if (frontView) {
-        // For the boy (Sofi/girl), use dedicated front-run sequence when moving backward/facing camera.
-        if (heroId === 'girl') {
-          const seq = getBoyFrontRunTextures();
-          boyFrontRunClock += dt;
-          const frameDur = 1 / Math.max(6, 10 * Math.max(0.35, speedRatio));
-          while (boyFrontRunClock >= frameDur) { boyFrontRunClock -= frameDur; boyFrontRunFrame = (boyFrontRunFrame + 1) % seq.length; }
-          const t = seq[boyFrontRunFrame];
-          if (material.map !== t) { material.map = t; }
-          if (t.image && t.image.width) { t.repeat.set(1, 1); t.offset.set(0, 0); }
-          else { t.repeat.set(1, 1); t.offset.set(0, 0); }
-          currentSheet = 'boy-front-run';
-          syncMeshVisibility();
-          mesh.scale.x = Math.abs(mesh.scale.x || 1);
-          return;
-        }
         if (currentSheet !== 'win') { setSheet('win', 0); frameClock = 0; }
         frameClock += dt;
         const frameDur = 1 / 8;

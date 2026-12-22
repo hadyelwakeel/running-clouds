@@ -7,8 +7,8 @@ import { createRashida } from './rashida.js';
 import { createAudio } from './audio.js';
 import { clamp, damp, dampAngle, formatTime, moveToward, storageGet, storageSet } from './utils.js';
 
-// ——— Tunables ———
-const RUN_SPEED = 8.8;
+// --- Tunables ---
+const RUN_SPEED = 7.8;
 const GRAVITY = 28;
 const JUMP_SPEED = 11.4;
 const GROUND_ACCEL = 58;
@@ -29,6 +29,8 @@ const STORAGE_ASWAN_BEST_MOTES = 'rc_aswan_best_motes_v1';
 // Per-map background music (swap this per map/theme).
 const MAP_MUSIC_SRC = '/audio/map1-funny.mp3';
 const MAP_MUSIC_VOLUME = 0.28;
+const BAKKAR_ASWAN_MUSIC_SRC = '/audio/bakkar-aswan.mp3';
+const BAKKAR_ASWAN_MUSIC_VOLUME = 0.16; // lower so SFX remain audible
 const MAP_AMBIENCE_SRC = '/audio/map1-birds.mp3';
 const MAP_AMBIENCE_VOLUME = 0.18;
 
@@ -101,6 +103,23 @@ function boot() {
   function chapterGoalZ() { return chapter === 'aswan' ? -Aswan.length : GATE_Z; }
   function chapterTotalMotes() { return chapter === 'aswan' ? Aswan.motes.length : world.totalMotes; }
   function chapterCollected() { return chapter === 'aswan' ? aswanMotesCollected : motesCollected; }
+
+  function currentMusic() {
+    if (chapter === 'aswan' && selectedHero === 'bakkar') {
+      return { src: BAKKAR_ASWAN_MUSIC_SRC, volume: BAKKAR_ASWAN_MUSIC_VOLUME };
+    }
+    return { src: MAP_MUSIC_SRC, volume: MAP_MUSIC_VOLUME };
+  }
+
+  function applyMusicForContext() {
+    const m = currentMusic();
+    const sliderRaw = ui && ui.musicVolume ? Number(ui.musicVolume.value) : NaN;
+    const slider = Number.isFinite(sliderRaw) ? Math.max(0, Math.min(100, sliderRaw)) / 100 : null;
+    const scale = m.src === BAKKAR_ASWAN_MUSIC_SRC ? (BAKKAR_ASWAN_MUSIC_VOLUME / MAP_MUSIC_VOLUME) : 1;
+    const volume = slider == null ? m.volume : slider * scale;
+    audio.setMusic(m.src, { volume, loop: true });
+    if (state === 'playing' && !audio.isMuted()) audio.playMusic();
+  }
 
   function makeAswanMoteVisuals() {
     if (aswanMoteGroup) { scene.remove(aswanMoteGroup); aswanMoteGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); }
@@ -322,6 +341,7 @@ function boot() {
     hero.preloadHero(id).then(() => {
       if (selectedHero === id) hero.play(hero.mode || 'idle', { force: true, restart: true });
     }).catch(() => {});
+    applyMusicForContext();
     if (opts.announce) {
       const def = heroDefs[id];
       showToast(`${def.name} is ready to run`, 'gold', 1400);
@@ -620,6 +640,7 @@ function boot() {
     applyChapterVisuals();
     resetRunState();
     syncChapterUi();
+    applyMusicForContext();
     return true;
   }
 
@@ -1173,7 +1194,9 @@ function boot() {
 
   ui.musicVolume.addEventListener('input', (e) => {
     const v = Math.max(0, Math.min(100, Number(e.target.value))) / 100;
-    audio.setMusic(MAP_MUSIC_SRC, { volume: v, loop: true });
+    const m = currentMusic();
+    const scale = m.src === BAKKAR_ASWAN_MUSIC_SRC ? (BAKKAR_ASWAN_MUSIC_VOLUME / MAP_MUSIC_VOLUME) : 1;
+    audio.setMusic(m.src, { volume: v * scale, loop: true });
     if (state === 'playing' && !audio.isMuted()) audio.playMusic();
   });
 
@@ -1649,14 +1672,6 @@ function boot() {
         if (viewSector === 'front') viewSector = 'back';
       }
       const frontView = viewSector === 'front';
-      // Flip horizontally based on movement relative to camera so body/face turns with direction.
-      // Use stronger of lateral/forward signal; flip when there's clear sideways intent.
-      if (Math.abs(moveRight) > 0.12) {
-        hero.setFacing(moveRight > 0 ? -1 : 1);
-      } else if (player.speed < 0.2) {
-        // keep last facing when idle
-      }
-
       const isRunningNow = player.grounded && player.speed > 0.45 && !hero.isLocked();
       if (isRunningNow) audio.startRunLoop(); else audio.stopRunLoop();
 
@@ -1667,6 +1682,7 @@ function boot() {
         vy: player.vel.y,
         frontView,
         viewSector,
+        moveRight,
       }, camera);
       if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed); }
       else { world.update(dt, elapsed, player.pos); }

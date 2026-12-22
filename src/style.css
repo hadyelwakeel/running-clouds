@@ -650,6 +650,7 @@ body.is-touch.is-playing #jumpBtn {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+  touch-action: pan-y;
   padding: calc(96px + var(--safe-top)) calc(clamp(24px, 6vw, 104px) + var(--safe-right)) calc(40px + var(--safe-bottom)) calc(clamp(24px, 6vw, 104px) + var(--safe-left));
   background:
     linear-gradient(90deg, rgba(7, 15, 30, 0.88) 0%, rgba(7, 15, 30, 0.68) 25%, rgba(7, 15, 30, 0.3) 49%, rgba(7, 15, 30, 0) 70%),
@@ -938,9 +939,12 @@ body.is-touch.is-playing #jumpBtn {
 
 .screen-center {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  padding: 24px;
+  padding: max(16px, calc(16px + var(--safe-top))) 16px max(16px, calc(16px + var(--safe-bottom)));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   background: radial-gradient(circle at 50% 42%, rgba(14, 27, 50, 0.3), rgba(5, 11, 24, 0.76));
   backdrop-filter: blur(9px) saturate(1.05);
   -webkit-backdrop-filter: blur(9px) saturate(1.05);
@@ -950,6 +954,7 @@ body.is-touch.is-playing #jumpBtn {
   width: min(530px, 100%);
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
+  margin: auto;
   padding: clamp(28px, 4vw, 42px);
   border-radius: 28px;
   background: linear-gradient(158deg, rgba(27, 42, 70, 0.88), rgba(11, 21, 41, 0.94));
@@ -1241,8 +1246,8 @@ body.is-touch .tutorial .touch-only {
   }
 
   .screen-start {
-    align-items: flex-end;
-    justify-content: flex-end;
+    align-items: flex-start;
+    justify-content: flex-start;
     padding: calc(88px + var(--safe-top)) calc(22px + var(--safe-right)) calc(40px + var(--safe-bottom)) calc(22px + var(--safe-left));
     background:
       linear-gradient(180deg, rgba(6, 13, 28, 0.46) 0%, rgba(6, 13, 28, 0.06) 24%, rgba(6, 13, 28, 0.52) 54%, rgba(6, 13, 28, 0.93) 100%);
@@ -2039,4 +2044,37 @@ body.hide-touch-controls #mobileControls { display: none !important; }
   .start-actions { margin-bottom: 12px; gap: 12px 18px; }
   .btn { height: 46px; padding: 0 22px; font-size: 13px; }
   .control-hints { font-size: 10.5px; }
+}
+
+/* --- Responsive safety fixes --- */
+html, body, #app {
+  min-height: 100dvh;
+}
+@supports not (height: 100dvh) {
+  html, body, #app { min-height: 100vh; }
+}
+img, svg { max-width: 100%; height: auto; }
+
+@media (max-width: 420px) {
+  .mission { width: min(166px, calc(52vw - 14px)); padding: 10px 10px 10px; }
+  .motes-card { gap: 7px; padding: 8px 10px 8px 8px; }
+  .hud-label { font-size: 7.5px; letter-spacing: 0.12em; }
+  .brand-sub { display: none; }
+  .top-actions { gap: 8px; }
+}
+
+@media (max-height: 540px) and (orientation: landscape) {
+  #topbar { padding-top: calc(8px + var(--safe-top)); }
+  .brand-mark { width: 30px; height: 30px; }
+  .icon-btn { width: 36px; height: 36px; }
+  .hud-card { top: calc(54px + var(--safe-top)); }
+  .mission { width: 150px; padding: 8px 10px 9px; }
+  .mission-numbers strong { font-size: 20px; }
+  .motes-card { padding: 7px 10px 7px 8px; }
+  .tutorial { top: auto; bottom: calc(8px + var(--safe-bottom)); max-width: min(70vw, 520px); }
+  .toast { top: 110px; }
+  #mobileControls { bottom: calc(8px + var(--safe-bottom)); padding-left: calc(14px + var(--safe-left)); padding-right: calc(14px + var(--safe-right)); }
+  #joystick-base { width: 118px; height: 118px; }
+  #joystick-stick { width: 48px; height: 48px; margin: -24px 0 0 -24px; }
+  #jumpBtn { width: 80px; height: 80px; }
 }
