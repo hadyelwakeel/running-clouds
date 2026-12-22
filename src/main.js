@@ -338,6 +338,11 @@ let chapterSwitchToken = 0;
     moteNow: $('moteNow'),
     moteTotal: $('moteTotal'),
     heartsRow: $('heartsRow'),
+    bossCard: $('bossCard'),
+    bossHpFill: $('bossHpFill'),
+    bossHpNow: $('bossHpNow'),
+    bossHpMax: $('bossHpMax'),
+    bossDiff: $('bossDiff'),
     motesCard: document.querySelector('.motes-card'),
     tutorial: $('tutorial'),
     toast: $('toast'),
@@ -405,6 +410,7 @@ let chapterSwitchToken = 0;
   let hasSeenWispMessage = false;
   let hasShownOpeningToast = false;
   let gateWarned = false;
+  let hasShownBossHint = false;
   let midLaughPlayed = false;
   let sofiLaugh400Played = false;
   let rashidaBleatCooldown = 0;
@@ -664,6 +670,18 @@ let chapterSwitchToken = 0;
       ui.moteNow.textContent = String(collected);
     }
     if (ui.moteTotal) ui.moteTotal.textContent = `/ ${chapterTotalMotes()}`;
+    if (ui.bossCard) {
+      const boss = chapter === 'aswan' && aswanLevel ? aswanLevel.boss : null;
+      const show = !!(boss && boss.active && !boss.defeated && state === 'playing');
+      ui.bossCard.hidden = !show;
+      if (show) {
+        const ratio = clamp(boss.hp / boss.maxHp, 0, 1);
+        ui.bossHpFill.style.width = `${(ratio * 100).toFixed(1)}%`;
+        ui.bossHpNow.textContent = String(boss.hp);
+        ui.bossHpMax.textContent = String(boss.maxHp);
+        ui.bossDiff.textContent = boss.difficulty === 'hard' ? 'HARD' : boss.difficulty === 'beginner' ? 'EASY' : 'MEDIUM';
+      }
+    }
   }
 
   function clearTransientUi() {
@@ -741,11 +759,12 @@ let chapterSwitchToken = 0;
     hasSeenWispMessage = false;
     hasShownOpeningToast = false;
     gateWarned = false;
+    hasShownBossHint = false;
     midLaughPlayed = false;
     sofiLaugh400Played = false;
     rashidaBleatCooldown = 0;
     bakkarCallRashidaCooldown = 0;
-    bakkarCallMilestones = { 200: false, 500: false, 700: false };
+    bakkarCallMilestones = { 200: false, 500: false, 650: false };
     touchJumpHeld = false;
     joystick.x = joystick.y = 0;
     joystick.pointerId = null;
@@ -813,7 +832,7 @@ let chapterSwitchToken = 0;
     if (aswanLevel) { applyChapterVisuals(); return true; }
     try {
       showToast('Loading Aswan...', 'gold', 1200);
-      const level = await Aswan.createAswan(scene, import.meta.env.BASE_URL + 'aswan/');
+      const level = await Aswan.createAswan(scene, import.meta.env.BASE_URL + 'aswan/', { difficulty });
       if (token !== aswanLoadToken) { try { level.dispose(); } catch {} return false; }
       if (chapter !== 'aswan') { try { level.dispose(); } catch {} return false; }
       aswanLevel = level;
@@ -1568,6 +1587,7 @@ let chapterSwitchToken = 0;
         if (!['beginner', 'medium', 'hard'].includes(next)) return;
         difficulty = next;
         storageSet(STORAGE_DIFFICULTY, difficulty);
+        if (aswanLevel && aswanLevel.setBossDifficulty) aswanLevel.setBossDifficulty(difficulty);
         syncSettingsUi();
         audio.click();
         // apply immediately for next run / current run health cap
@@ -1948,6 +1968,75 @@ let chapterSwitchToken = 0;
       }
     }
 
+    // --- Final Aswan boss: fire-breathing crocodile at 710 m ---
+    if (chapter === 'aswan' && aswanLevel && aswanLevel.boss) {
+      const boss = aswanLevel.boss;
+      if (!boss.defeated && boss.active) {
+        // Block the road until the boss is beaten.
+        if (player.pos.z < boss.blockLineZ) {
+          player.pos.z = boss.blockLineZ;
+          if (player.vel.z < 0) player.vel.z = 0;
+        }
+        // Leap-stomp the boss to knock health off (game has run + jump only).
+        if (!player.grounded && player.vel.y < 0 && boss.hitCooldown <= 0 &&
+            player.pos.y > 1.15 &&
+            Math.hypot(player.pos.x - boss.current.x, player.pos.z - boss.current.z) < 2.35) {
+          if (boss.hit(20)) {
+            player.vel.y = 8.4;
+            player.grounded = false;
+            boss.hitCooldown = 0.55;
+            shake = 0.22;
+            audio.hit();
+            world.burst(new THREE.Vector3(player.pos.x, player.pos.y + 0.4, player.pos.z), '#ffb45a', '#7ad3a8', 14, 3.0);
+            if (boss.defeated) {
+              showToast('The fire crocodile collapses - the path to Abu Simbel is open!', 'gold', 3000);
+              audio.win();
+            } else {
+              showToast(`Crocodile boss hit! ${boss.hp} / ${boss.maxHp} HP`, 'gold', 1200);
+            }
+          }
+        }
+        // Bite / fire-tell contact hurts the player.
+        if (invulnerable <= 0 && boss.attackActive && boss.hitCooldown <= 0) {
+          const bx = boss.current.x - pcx;
+          const by = boss.current.y - pcy;
+          const bz = boss.current.z - pcz;
+          if (bx * bx + by * by + bz * bz <= 2.3 * 2.3) {
+            let nx = pcx - boss.current.x;
+            let nz = pcz - boss.current.z;
+            const len = Math.hypot(nx, nz) || 1;
+            nx /= len; nz /= len;
+            player.vel.x = nx * 7.0 + player.vel.x * 0.15;
+            player.vel.z = nz * 7.0 + player.vel.z * 0.15;
+            player.vel.y = 6.0;
+            player.grounded = false;
+            player.island = null;
+            coyote = 0;
+            jumpBuffer = 0;
+            invulnerable = hitInvulnForDifficulty();
+            shake = 0.36;
+            streak = 0;
+            streakTimer = 0;
+            // 1 heart on every difficulty (Hard starts with only 2 hearts).
+            player.hp = Math.max(0, player.hp - 1);
+            updateHearts();
+            world.burst(new THREE.Vector3(pcx, pcy, pcz), '#ffb45a', '#7ad3a8', 18, 3.6);
+            flashScreen('radial-gradient(circle at 50% 55%, rgba(255,180,90,0.55), rgba(120,60,20,0.22))', 0.5, 420);
+            if (selectedHero === 'girl') audio.playSfx(SOFI_HIT_SRC, { volume: 0.85 }); else audio.hit();
+            hero.play('collision', { force: true, onEnd: () => { if (state === 'playing') hero.play('idle', { force: true }); } });
+            boss.markHitPlayer();
+            boss.hitCooldown = 1.2;
+            if (player.hp <= 0) { triggerGameOver('The fire crocodile defeated you!'); return; }
+            showToast(`Hit! ${player.hp} heart${player.hp === 1 ? '' : 's'} left`, 'bad', 1800);
+          }
+        }
+      }
+      if (!hasShownBossHint && boss.active && !boss.defeated && -player.pos.z > 650) {
+        hasShownBossHint = true;
+        showToast('Fire crocodile ahead! Leap onto it or dodge its bites to break through.', 'warn', 3200);
+      }
+    }
+
     // --- Crocodile proximity sound (Aswan) ---
     if (state === 'playing' && chapter === 'aswan' && aswanLevel && Array.isArray(aswanLevel.crocodiles)) {
       for (let i = 0; i < aswanLevel.crocodiles.length; i++) {
@@ -2078,7 +2167,8 @@ let chapterSwitchToken = 0;
         triggerWin();
       }
     } else if (chapter === 'aswan') {
-      if (aswanRun && player.grounded && aswanRun.finished(player.pos.x, -player.pos.z)) {
+      const bossCleared = !aswanLevel || !aswanLevel.boss || aswanLevel.boss.defeated;
+      if (bossCleared && aswanRun && player.grounded && aswanRun.finished(player.pos.x, -player.pos.z)) {
         triggerWin();
       }
     } else {

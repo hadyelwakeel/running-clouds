@@ -2084,6 +2084,14 @@ img, svg { max-width: 100%; height: auto; }
   #jumpBtn { width: 80px; height: 80px; }
 }
 
+/* Final Aswan boss health bar */
+.boss-card { left:50%; transform:translateX(-50%); top: calc(16px + var(--safe-top)); width:min(340px, 62vw); padding:9px 16px 10px; }
+.boss-card[hidden] { display:none; }
+.boss-hp-track { margin-top:6px; height:9px; border-radius:999px; background:rgba(0,0,0,0.45); border:1px solid rgba(255,255,255,0.22); overflow:hidden; }
+#bossHpFill { height:100%; width:100%; background:linear-gradient(90deg,#ff6b2b,#ffd06a); transition:width .2s; }
+.boss-hp-text { margin-top:4px; font-size:10px; letter-spacing:.12em; color:rgba(255,244,228,0.85); }
+#bossDiff { margin-left:auto; color:#ffd06a; }
+
 /* Health hearts */
 .hearts-card { right: calc(clamp(16px, 2.4vw, 34px) + var(--safe-right)); top: calc(156px + var(--safe-top)); padding: 10px 14px 12px; min-width: 120px; }
 .hearts { display:flex; gap:8px; margin-top:8px; }

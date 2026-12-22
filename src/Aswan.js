@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {createAswanBoss} from './AswanBoss.js'
 const {sin,cos,PI}=Math
 export const length=720
 export const path=d=>2.55*sin(d*.064)+1.55*sin(d*.123)
@@ -13,7 +14,7 @@ export function floorAt(x,d){
  const p=platforms[Math.max(0,Math.min(35,Math.floor(d/20)))]
  return d>=p.start&&d<=p.end&&Math.abs(x-p.x)<=p.halfWidth?0:null
 }
-export async function createAswan(scene,url='./aswan/'){
+export async function createAswan(scene,url='./aswan/',opts={}){
 
  let seed=130,rand=()=>((seed=seed*16807%2147483647)/2147483647)
  const loader=new T.TextureLoader(),[village,temple]=await Promise.all(['village','temple'].map(n=>loader.loadAsync(url+n+'.webp')))
@@ -187,13 +188,13 @@ export async function createAswan(scene,url='./aswan/'){
   };
  }
  const crocodiles=[];
- // 6+ crocodiles spread across Aswan
+ // 5 crocodile guards spread across Aswan; the final obstacle is the boss at 710 m.
  crocodiles.push(makeCroc(path(90)+2.4, 0, -90, {facing:-1, mode:'side'}));      // near Nile bank / road edge
  crocodiles.push(makeCroc(path(200)-2.6, 0, -200, {facing:1, mode:'front'}));    // in front of Nubian houses area
  crocodiles.push(makeCroc(path(320)+2.8, 0, -320, {facing:-1, mode:'side'}));    // among palms / near boats side
  crocodiles.push(makeCroc(path(440)-1.6, 0, -440, {facing:1, mode:'side'}));     // on the road itself (slightly offset)
  crocodiles.push(makeCroc(path(560)+2.5, 0, -560, {facing:-1, mode:'front'}));   // among palms / houses
- crocodiles.push(makeCroc(path(660)-2.2, 0, -660, {facing:1, mode:'side'}));     // near end of stage
+ // Final crocodile slot replaced by the fire-breathing boss at 710 m.
 
  function setCrocFrame(c, idx){
   c.frameI=idx;
@@ -377,14 +378,20 @@ export async function createAswan(scene,url='./aswan/'){
  function markCrocHitPlayer(c){ c.attackDidHit = true; c.attackActive=false; c.state='cooldown'; c.stateT=0; c.cooldown = 1.3 + rand()*0.6; c.hitCooldown = 1.2; }
  function hitCroc(c){ if(c.state==='hit'||c.state==='down'||c.state==='getup') return; c.state='hit'; c.stateT=0; c.attackActive=false; setCrocFrame(c,F.HIT); }
 
+ const boss = await createAswanBoss({
+  root, loader, baseUrl: url, difficulty: opts.difficulty || 'medium',
+  x: path(710), z: -710,
+ });
+
  function update(distance,time,dt=0.016,player){
  for(let o of moving){o.group.position.y=.072*sin(time*1.8+o.d);o.group.position.x=2*sin(time*.21+o.d)}
  clock.value=time;sky.position.z=-distance
  for(const c of crocodiles) updateCroc(c, dt, time, player, distance);
+ boss.update(distance, time, dt, player);
  for(let j=0;j<chunks.length;j++)chunks[j].visible=j*40<distance+150&&j*40>distance-65
  }
  update(0,0,0,null)
- return {root,update,crocodiles,markCrocHitPlayer,hitCroc,dispose(){root.removeFromParent();root.traverse(o=>{if(o.isInstancedMesh)o.dispose()});for(let m of materials)m.dispose();for(let g of geos)g.dispose();for(let t of crocTex)t.dispose?.();village.dispose();temple.dispose();[scene.background,scene.fog]=old}}
+ return {root,update,crocodiles,boss,setBossDifficulty(d){boss.setDifficulty(d)},markCrocHitPlayer,hitCroc,dispose(){boss.dispose();root.removeFromParent();root.traverse(o=>{if(o.isInstancedMesh)o.dispose()});for(let m of materials)m.dispose();for(let g of geos)g.dispose();for(let t of crocTex)t.dispose?.();village.dispose();temple.dispose();[scene.background,scene.fog]=old}}
 }
 
 const key='runningClouds.chapter2.aswan'
