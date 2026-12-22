@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fat Crocodile Boss — Aswan 630 m | Design Sheet</title>
+<style>
+  :root{
+    --sand:#f4e6c8; --sand-deep:#d8b982; --ink:#1d2a1c; --night:#101d16;
+    --olive:#6f8f45; --olive-dark:#3c5528; --amber:#e8a13a; --ember:#ff6b2b;
+    --panel:#18281d; --panel-2:#203324; --line:rgba(244,230,200,.16);
+    --muted:#b8c6ad; --good:#8fd07a; --warn:#ffd06a; --bad:#ff8066;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:
+      radial-gradient(1200px 650px at 80% -10%,rgba(232,161,58,.18),transparent 60%),
+      radial-gradient(900px 500px at 0% 20%,rgba(111,143,69,.18),transparent 60%),
+      var(--night);
+    color:var(--sand);font:15px/1.6 system-ui,"Segoe UI",Tahoma,Arial,sans-serif}
+  a{color:var(--amber);text-decoration:none}
+  .wrap{max-width:1360px;margin:auto;padding:0 24px}
+  header.hero{padding:46px 0 34px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,rgba(16,29,22,.2),rgba(16,29,22,0))}
+  .eyebrow{letter-spacing:.22em;font-size:11px;font-weight:700;color:var(--amber);text-transform:uppercase}
+  h1{font:800 clamp(30px,4.4vw,54px)/1.1 Georgia,serif;margin:10px 0 6px;letter-spacing:-.02em}
+  h1 span{display:block;font:600 clamp(16px,2vw,24px)/1.4 system-ui,sans-serif;color:var(--sand-deep);direction:rtl;text-align:left;margin-top:6px}
+  .lede{max-width:840px;color:var(--muted);margin:12px 0 18px}
+  .badges{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 22px}
+  .badge{background:var(--panel-2);border:1px solid var(--line);border-radius:999px;padding:5px 13px;font-size:12px;color:var(--sand)}
+  .badge b{color:var(--amber)}
+  nav.jump{display:flex;flex-wrap:wrap;gap:8px}
+  nav.jump a{background:rgba(244,230,200,.06);border:1px solid var(--line);border-radius:10px;padding:7px 13px;font-size:12.5px;color:var(--sand)}
+  nav.jump a:hover{border-color:var(--amber);color:var(--amber)}
+  section{padding:42px 0;border-bottom:1px solid var(--line)}
+  h2{font:700 clamp(21px,2.6vw,30px)/1.2 Georgia,serif;margin:0 0 4px}
+  h2 small{display:block;font:600 13px/1.5 system-ui,sans-serif;color:var(--sand-deep);direction:rtl;text-align:left;margin-top:3px}
+  .sec-sub{color:var(--muted);margin:0 0 22px;max-width:900px}
+  h3{font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--amber);margin:22px 0 10px}
+  .grid{display:grid;gap:16px}
+  .g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .g5{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .card.soft{background:var(--panel-2)}
+  .sprite-box{
+    position:relative;aspect-ratio:1/1;border-radius:10px;overflow:hidden;
+    background-color:#e9dec4;
+    background-image:linear-gradient(45deg,rgba(60,85,40,.08) 25%,transparent 25%),linear-gradient(-45deg,rgba(60,85,40,.08) 25%,transparent 25%),linear-gradient(45deg,transparent 75%,rgba(60,85,40,.08) 75%),linear-gradient(-45deg,transparent 75%,rgba(60,85,40,.08) 75%);
+    background-size:22px 22px;background-position:0 0,0 11px,11px -11px,-11px 0;
+    display:grid;place-items:center}
+  .sprite-box img{width:100%;height:100%;object-fit:contain;display:block;image-rendering:auto}
+  .frame-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;transition:border-color .15s,transform .15s}
+  .frame-card:hover{border-color:var(--amber);transform:translateY(-2px)}
+  .frame-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:8px 2px 3px}
+  .num{font:700 12px/1 ui-monospace,Consolas,monospace;background:var(--amber);color:#20170a;border-radius:6px;padding:5px 7px}
+  .tag{font-size:10.5px;padding:3px 7px;border-radius:999px;background:rgba(111,143,69,.22);color:#d5e8bd;border:1px solid rgba(111,143,69,.5);white-space:nowrap}
+  .tag.atk{background:rgba(255,107,43,.18);color:#ffc199;border-color:rgba(255,107,43,.5)}
+  .tag.dir{background:rgba(232,161,58,.14);color:#ffd494;border-color:rgba(232,161,58,.4)}
+  .frame-title{font-weight:700;font-size:13px;margin:2px 2px 3px}
+  .frame-desc{font-size:11.5px;color:var(--muted);margin:0 2px;line-height:1.45}
+  .swatches{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .sw{display:flex;align-items:center;gap:7px;background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-size:11.5px}
+  .sw i{width:16px;height:16px;border-radius:4px;border:1px solid rgba(255,255,255,.25);display:block}
+  ul.spec{margin:8px 0 0;padding-left:20px;color:var(--muted)}
+  ul.spec li{margin:5px 0}
+  ul.spec b{color:var(--sand)}
+  /* interactive preview */
+  .preview-layout{display:grid;grid-template-columns:minmax(320px,1.05fr) minmax(300px,.95fr);gap:18px;align-items:start}
+  .stage{background:linear-gradient(180deg,#f0e2c2,#d8be8e);border-radius:14px;border:2px solid rgba(232,161,58,.45);position:relative;overflow:hidden;min-height:400px}
+  .stage::after{content:"";position:absolute;left:0;right:0;bottom:0;height:22%;background:linear-gradient(180deg,transparent,rgba(120,88,45,.24));pointer-events:none}
+  .stage .ground{position:absolute;left:12%;right:12%;bottom:7%;height:18px;border-radius:50%;background:radial-gradient(ellipse,rgba(70,55,28,.34),transparent 70%);filter:blur(3px)}
+  #stageImg{position:relative;z-index:2;width:min(100%,420px);height:auto;display:block;margin:0 auto;transform-origin:50% 88%}
+  .stage-top{position:absolute;top:12px;left:12px;right:12px;z-index:4;display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+  .stage-pill{background:rgba(16,29,22,.82);color:var(--sand);border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:11.5px;backdrop-filter:blur(4px)}
+  .warn-pill{background:rgba(255,107,43,.92);color:#1d0f07;font-weight:800;border-radius:999px;padding:5px 11px;font-size:11.5px;opacity:0;transition:opacity .12s}
+  .warn-pill.on{opacity:1}
+  .boss-hp{position:absolute;top:48px;left:14%;right:14%;z-index:4}
+  .hp-label{display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:#2a2010;text-shadow:0 1px 0 rgba(255,255,255,.5);margin-bottom:3px}
+  .hp-track{height:12px;border-radius:999px;background:rgba(26,20,12,.55);border:1px solid rgba(255,255,255,.35);overflow:hidden}
+  .hp-fill{height:100%;width:100%;background:linear-gradient(90deg,#ff6b2b,#e8a13a);transition:width .25s}
+  .hp-fill.enraged{background:linear-gradient(90deg,#ff2e2e,#ff8a2b)}
+  .controls{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
+  button,select{font:inherit;cursor:pointer;border-radius:9px;border:1px solid var(--line);background:var(--panel-2);color:var(--sand);padding:7px 12px;font-size:12.5px}
+  button:hover,select:hover{border-color:var(--amber)}
+  button.active{background:var(--amber);color:#20170a;border-color:var(--amber);font-weight:700}
+  .control-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:9px 0}
+  .control-row label{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);min-width:78px}
+  .film{display:flex;gap:6px;overflow-x:auto;padding:6px 2px 10px}
+  .film button{padding:4px;flex:0 0 58px;height:58px;overflow:hidden;position:relative;background:#e9dec4}
+  .film button img{width:100%;height:100%;object-fit:contain;display:block}
+  .film button.on{border:2px solid var(--amber);box-shadow:0 0 0 2px rgba(232,161,58,.25)}
+  .film button span{position:absolute;top:1px;left:3px;font:700 10px ui-monospace,monospace;color:#1d160a;background:rgba(255,255,255,.8);border-radius:3px;padding:0 3px}
+  .stat-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px}
+  .stat{background:var(--panel-2);border:1px solid var(--line);border-radius:9px;padding:8px 10px}
+  .stat span{display:block;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .stat b{font-size:15px;color:var(--sand)}
+  /* tables */
+  .table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+  table{width:100%;border-collapse:collapse;min-width:760px;font-size:13px}
+  th,td{padding:11px 13px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:var(--panel-2);color:var(--amber);font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+  tr:last-child td{border-bottom:0}
+  td b{color:var(--sand)}
+  .pill-easy{color:var(--good);font-weight:700}
+  .pill-med{color:var(--warn);font-weight:700}
+  .pill-hard{color:var(--bad);font-weight:700}
+  .flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:10px}
+  .step{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:13px;position:relative}
+  .step .n{font:800 12px ui-monospace,monospace;color:var(--amber)}
+  .step h4{margin:4px 0 5px;font-size:14px}
+  .step p{margin:0;color:var(--muted);font-size:12px}
+  .note{border-left:3px solid var(--amber);background:rgba(232,161,58,.09);padding:11px 14px;border-radius:0 10px 10px 0;color:var(--sand);font-size:13px;margin:14px 0}
+  .note.warn{border-color:var(--ember);background:rgba(255,107,43,.1)}
+  code{font:12.5px ui-monospace,Consolas,monospace;background:rgba(244,230,200,.09);border:1px solid var(--line);border-radius:5px;padding:1px 5px;color:#ffe0a8}
+  footer{padding:30px 0 60px;color:var(--muted);font-size:12.5px}
+  .print-btn{float:right}
+  @media(max-width:980px){.g5{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(2,1fr)}.preview-layout{grid-template-columns:1fr}}
+  @media(max-width:620px){.g5,.g4,.g3,.g2{grid-template-columns:repeat(2,1fr)}.wrap{padding:0 14px}}
+  @media print{
+    body{background:#fff;color:#111}
+    header.hero,section,.card,.frame-card{border-color:#ccc;background:#fff}
+    nav.jump,.controls,.print-btn{display:none!important}
+    .frame-card,.card{break-inside:avoid}
+    .sprite-box{background-color:#f5f5f5}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="hero">
+  <div class="eyebrow">Running Clouds &middot; Chapter II: Aswan &middot; Final Boss &middot; 630 m</div>
+  <h1>Fat Crocodile Boss <span>التمساح الأخضر التخين — وحش نهاية ماب أسوان عند 630 متر</span></h1>
+  <p class="lede">Complete character &amp; animation design sheet: all 20 directional body poses, 8-frame small mouth-fire breath, three difficulty tiers, patrol/attack state flow and drop-in frame data for the Aswan map.</p>
+  <div class="badges">
+    <span class="badge"><b>Role</b> Final Boss / Road Block</span>
+    <span class="badge"><b>Trigger</b> appears 620 m &rarr; guards 630 m</span>
+    <span class="badge"><b>Size</b> ~2&times; player</span>
+    <span class="badge"><b>Body</b> 20 &times; 1024&sup2; RGBA</span>
+    <span class="badge"><b>Fire</b> 8 &times; 1024&sup2; RGBA</span>
+    <span class="badge"><b>Default</b> Medium</span>
+  </div>
+  <nav class="jump">
+    <a href="#brief">01 Character</a><a href="#preview">02 Live Preview</a><a href="#poses">03 Directional Poses</a>
+    <a href="#fire">04 Fire Breath</a><a href="#difficulty">05 Difficulty Levels</a><a href="#behavior">06 Behavior</a><a href="#data">07 Frame Data</a>
+  </nav>
+</header>
+
+<main>
+<!-- 01 BRIEF -->
+<section id="brief">
+  <h2>01 &middot; Character Design Brief <small>تصميم الشخصية ومواصفات الشكل</small></h2>
+  <p class="sec-sub">A heavy, comical-yet-menacing armored crocodile that blocks the road near the end of Aswan. Round cream belly, olive plated shoulders and back, triangular dorsal spikes, amber eyes and ivory fangs. All motion is weighty: slow steps, belly sway, tail counterbalance, wide roar and a short lunging bite.</p>
+  <div class="grid g2">
+    <div class="card">
+      <h3>Silhouette &amp; Palette</h3>
+      <div class="grid g2" style="gap:12px">
+        <div class="sprite-box"><img src="../assets/fat-crocodile-boss/fatboss_01.png" alt="Front idle pose"></div>
+        <div class="sprite-box"><img src="../assets/fat-crocodile-boss/fatboss_02.png" alt="Back idle pose"></div>
+      </div>
+      <div class="swatches">
+        <span class="sw"><i style="background:#6f8f45"></i>Olive hide</span>
+        <span class="sw"><i style="background:#3c5528"></i>Shadow / scales</span>
+        <span class="sw"><i style="background:#e8d6a8"></i>Cream belly plates</span>
+        <span class="sw"><i style="background:#c89445"></i>Amber belly shade</span>
+        <span class="sw"><i style="background:#c87a22"></i>Amber eyes</span>
+        <span class="sw"><i style="background:#f4ebd2"></i>Ivory claws &amp; teeth</span>
+        <span class="sw"><i style="background:#ff8a2b"></i>Small mouth flame</span>
+      </div>
+    </div>
+    <div class="card soft">
+      <h3>Placement &amp; Scale in Aswan</h3>
+      <ul class="spec">
+        <li><b>620 m:</b> boss becomes visible in the distance, standing across the road; HUD boss health bar appears.</li>
+        <li><b>630 m:</b> guard position; the boss blocks the route to the finish line.</li>
+        <li><b>720 m:</b> finish / victory cannot be triggered until the boss is defeated.</li>
+        <li><b>Activation:</b> frames preloaded once at level load; animation &amp; AI only tick when the player passes <b>600 m</b> (off-screen freeze).</li>
+        <li><b>Scale:</b> roughly 2&times; player height; foot-anchored billboard with ~5% padding so snout, claws, dorsal spikes and tail never clip.</li>
+        <li><b>Defeat:</b> falls onto its side, fades out, road opens and the celebration plays.</li>
+      </ul>
+      <div class="note"><b>Belly physics note:</b> add a subtle 2–3% vertical bob and 1–2&deg; sway synced to the step frame (7 fps walk). The body frames already carry the belly shift; do not stretch the sprite.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 02 PREVIEW -->
+<section id="preview">
+  <h2>02 &middot; Interactive Pose &amp; Difficulty Preview <small>معاينة الحركات والمستويات</small></h2>
+  <p class="sec-sub">Preview any walking direction, the roar/bite chain, the small fire puff, and the three difficulty profiles. Click “Hit Boss” to watch the health bar, enrage state and defeat.</p>
+  <div class="preview-layout">
+    <div>
+      <div class="stage">
+        <div class="ground"></div>
+        <div class="stage-top"><span class="stage-pill" id="statePill">FRONT WALK &middot; 05</span><span class="warn-pill" id="warnPill">WARNING / ROAR</span></div>
+        <div class="boss-hp"><div class="hp-label"><span id="hpName">FAT CROCODILE BOSS</span><span id="hpText">100 / 100</span></div><div class="hp-track"><div class="hp-fill" id="hpFill"></div></div></div>
+        <img id="stageImg" src="../assets/fat-crocodile-boss/fatboss_05.png" alt="Boss animation preview">
+      </div>
+      <div class="controls">
+        <button id="playBtn" class="active">&#10074;&#10074; Pause</button>
+        <button id="stepBtn">&#9654; Step</button>
+        <button id="flipBtn">&#8646; Flip</button>
+        <button id="hitBtn">&#9876; Hit Boss</button>
+        <button id="resetBtn">&#8635; Reset</button>
+        <button class="print-btn" onclick="window.print()">&#128424; Print Sheet</button>
+      </div>
+      <div class="film" id="film"></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Animation Direction</h3>
+      <div class="control-row" id="seqBtns"></div>
+      <div class="control-row"><label>Difficulty</label><div id="diffBtns" style="display:flex;flex-wrap:wrap;gap:6px"></div></div>
+      <div class="control-row"><label>Fire puff</label><button id="fireToggle">Breathe small fire: ON</button></div>
+      <div class="stat-grid" id="diffStats"></div>
+      <h3>Current Frame</h3>
+      <p id="frameNote" style="margin:0;color:var(--muted)"></p>
+      <div class="note" id="enrageNote" hidden><b>ENRAGED (&le;25% HP, Hard):</b> speed &times;1.35, cooldown &times;0.7, faster fire tell, amber-red glow.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 03 POSES -->
+<section id="poses">
+  <h2>03 &middot; Directional Pose Map <small>كل أوضاع الحركة والاتجاهات — 20 فريم</small></h2>
+  <p class="sec-sub">Frames are grouped by the direction the crocodile faces. Left-facing motion uses the horizontal flip of the right-side set, with <b>17</b> as the dedicated left-facing ready/turn frame. All sprites are 1024&times;1024 transparent PNG with foot-anchored alignment.</p>
+  <div id="poseGroups"></div>
+</section>
+
+<!-- 04 FIRE -->
+<section id="fire">
+  <h2>04 &middot; Small Mouth-Fire Breath <small>نفخة نار صغيرة من الفم — 8 فريم</small></h2>
+  <p class="sec-sub">A short, low-range flame puff (not a long flamethrower). It is a visual tell attached to the warning/attack: cheeks inflate, a small ember sparks, a brief orange tongue of fire leaves the mouth, then wisps into smoke. Play at <b>12 fps (&asymp;0.67 s)</b>, once per tell, and flip horizontally when the boss faces left.</p>
+  <div class="grid g4" id="fireGrid"></div>
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card soft">
+      <h3>Fire Alignment &amp; Art Direction</h3>
+      <ul class="spec">
+        <li><b>Anchor:</b> full-sprite swap at the same foot anchor as body frames (fire frames already include the whole body).</li>
+        <li><b>Direction:</b> flame points to the right in 3/4 profile; apply <code>scale.x = -1</code> for left-facing players.</li>
+        <li><b>Length:</b> keep flame &le; 0.8&times; head length (~0.5–0.8 m in world units); decorative tell only, damage comes from the bite hitbox.</li>
+        <li><b>Continuity:</b> fire_01–02 show inflated cheeks and a bright white belly highlight; grade slightly warmer/darker toward the boss palette, or start the visual tell at <b>fire_03</b> and cross-fade from <b>18</b>.</li>
+        <li><b>Scale normalization:</b> the 8 fire frames differ in subject size inside their 1024&sup2; canvases; crop/trim to the alpha bounds, align to a common foot baseline and normalize height to the body sprite before playback, otherwise the boss appears to shrink/grow mid-puff.</li>
+        <li><b>Timing:</b> fire_01–02 = inhale/charge; fire_03–06 = short puff; fire_07–08 = smoke &amp; settle. No loop while idle.</li>
+      </ul>
+    </div>
+    <div class="card soft">
+      <h3>Fire per Difficulty</h3>
+      <ul class="spec">
+        <li><b>Easy (beginner):</b> one small puff with each roar warning, longer wind-up so the player can step aside.</li>
+        <li><b>Medium:</b> short puff on every second warning, right before the 2-bite chain.</li>
+        <li><b>Hard:</b> quick puff before every chain; enraged boss adds a rapid double puff (&asymp;0.35 s each).</li>
+        <li>All tiers: flame has <b>no separate burn damage</b> — it telegraphs the bite and keeps the boss readable.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 05 DIFFICULTY -->
+<section id="difficulty">
+  <h2>05 &middot; Difficulty Levels <small>مستويات الصعوبة (الافتراضي: متوسط)</small></h2>
+  <p class="sec-sub">Difficulty follows the player's existing game selection (<code>beginner</code> / <code>medium</code> / <code>hard</code>); default <b>Medium</b>. Values below are tuned for the 630 m boss encounter without changing the rest of the game.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Parameter</th><th>Easy <span class="pill-easy">beginner</span></th><th>Medium <span class="pill-med">default</span></th><th>Hard <span class="pill-hard">hard</span></th></tr></thead>
+      <tbody>
+        <tr><td><b>Boss HP</b></td><td>60 (3 hits &times; 20)</td><td>100 (5 hits &times; 20)</td><td>160 (8 hits &times; 20)</td></tr>
+        <tr><td><b>Patrol / approach speed</b></td><td>0.9 m/s (heavy, slow)</td><td>1.35 m/s</td><td>1.9 m/s, closes on player</td></tr>
+        <tr><td><b>Warning (18 + fire puff)</b></td><td>1.0 s</td><td>0.5 s</td><td>0.25 s</td></tr>
+        <tr><td><b>Attack chain</b></td><td>1 bite (19 &rarr; 20)</td><td>2 bites in a row</td><td>3 hits: bite + lunge + tail swipe</td></tr>
+        <tr><td><b>Cooldown between chains</b></td><td>2.2 s</td><td>1.3 s</td><td>0.7 s</td></tr>
+        <tr><td><b>Contact damage</b></td><td>1 heart</td><td>1 heart</td><td>2 hearts*</td></tr>
+        <tr><td><b>Small fire breath</b></td><td>1 short puff / warning</td><td>1 short puff / 2nd warning</td><td>Puff before every chain; double when enraged</td></tr>
+        <tr><td><b>Enrage (&le;25% HP)</b></td><td>&mdash;</td><td>&mdash;</td><td>Speed &times;1.35, cooldown &times;0.7, red-eye tint</td></tr>
+        <tr><td><b>Player invulnerability</b></td><td>2.1 s (existing)</td><td>1.7 s (existing)</td><td>1.4 s (existing)</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note warn"><b>*Balance callout for Hard:</b> the current game gives the player <code>maxHp = 2</code> on Hard, so 2-heart boss damage is an instant loss on one contact. Either keep 1-heart boss damage on Hard (with the shorter 1.4 s invulnerability) or raise Hard player HP to 3 for this encounter. The table preserves the originally requested 2-heart damage.</div>
+</section>
+
+<!-- 06 BEHAVIOR -->
+<section id="behavior">
+  <h2>06 &middot; Behavior &amp; Animation State Flow <small>سلوك الوحش أثناء اللعب</small></h2>
+  <div class="flow">
+    <div class="step"><div class="n">01 / IDLE</div><h4>Guard at 630 m</h4><p>Facing set chosen by player side: 01 front, 02 back, 03 left, 04 right. Gentle bob; no sliding.</p></div>
+    <div class="step"><div class="n">02 / PATROL</div><h4>Short walk cycle</h4><p>Back-and-forth in front of the finish line using the matching directional walk set (05–08 / 09–12 / 13–16, or 17 + flipped set). 7 fps, belly bob.</p></div>
+    <div class="step"><div class="n">03 / FACE</div><h4>Turn to player</h4><p>When the player enters engage range, swap to the direction facing them (flip right-side frames for left).</p></div>
+    <div class="step"><div class="n">04 / WARN</div><h4>Roar &amp; small fire</h4><p><b>18</b> roar hold for Easy 1.0 s / Medium 0.5 s / Hard 0.25 s; trigger the 8-frame small fire puff from the mouth as a clear tell.</p></div>
+    <div class="step"><div class="n">05 / STRIKE</div><h4>Bite / lunge chain</h4><p><b>19</b> wind-up &rarr; <b>20</b> open-jaw lunge (repeat per difficulty; add tail swipe on Hard). Short forward burst, then return to guard spot.</p></div>
+    <div class="step"><div class="n">06 / RECOVER</div><h4>Cooldown or defeat</h4><p>Hit player &rarr; knock-down animation + heart loss + invulnerability. HP 0 &rarr; fall on side, vanish, open road and celebrate.</p></div>
+  </div>
+  <div class="grid g3" style="margin-top:16px">
+    <div class="card soft"><h3>Directional Selection</h3><p style="margin:0;color:var(--muted);font-size:13px">Player in front &rarr; <b>01 / 05–08</b> &middot; behind &rarr; <b>02 / 09–12</b> &middot; right &rarr; <b>04 / 13–16</b> &middot; left &rarr; <b>03 / 17 + flipped 13–16</b>. Attack &amp; fire use right 3/4 frames <b>18–20</b> and <b>fire_01–08</b>, flipped when facing left.</p></div>
+    <div class="card soft"><h3>Hit &amp; Safety Rules</h3><p style="margin:0;color:var(--muted);font-size:13px">Player hit triggers existing fall animation, heart loss and brief protection so one chain cannot double-hit. If the player retreats past 600 m, the boss returns to 630 m and idles.</p></div>
+    <div class="card soft"><h3>Performance</h3><p style="margin:0;color:var(--muted);font-size:13px">Load all 28 PNGs once, share textures and material; no per-frame allocations. Tick only when player &ge; 600 m and boss is on screen. Keep the HUD boss bar above the player without covering the face.</p></div>
+  </div>
+</section>
+
+<!-- 07 DATA -->
+<section id="data">
+  <h2>07 &middot; Drop-in Frame Data <small>خريطة الفريمات للمطور</small></h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>State</th><th>Frames</th><th>Direction / Flip</th><th>FPS &amp; Timing</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td><b>Idle / Turnaround</b></td><td><code>01, 04, 02, 03</code></td><td>front &rarr; right &rarr; back &rarr; left</td><td>2–3 fps + 2% bob</td><td>01 front idle, 02 back (spikes/tail), 03 left profile, 04 right profile</td></tr>
+        <tr><td><b>Walk toward camera</b></td><td><code>05 &rarr; 06 &rarr; 07 &rarr; 08</code></td><td>front (no flip)</td><td>7 fps</td><td>Alternate lifted feet; belly sway follows step</td></tr>
+        <tr><td><b>Walk away</b></td><td><code>09 &rarr; 10 &rarr; 11 &rarr; 12</code></td><td>back (no flip)</td><td>7 fps</td><td>Tail sweeps left/right across the four frames</td></tr>
+        <tr><td><b>Walk right</b></td><td><code>13 &rarr; 14 &rarr; 15 &rarr; 16</code></td><td>right profile</td><td>7 fps</td><td>Heavy side stride, belly shift</td></tr>
+        <tr><td><b>Walk left</b></td><td><code>17, 13F, 14F, 15F, 16F</code></td><td>17 = left ready; F = horizontal flip of 13–16</td><td>7 fps</td><td>Use 17 as the turn / left-side ready frame</td></tr>
+        <tr><td><b>Roar / Warning</b></td><td><code>18</code></td><td>right 3/4 (flip for left)</td><td>hold 1.0 / 0.5 / 0.25 s</td><td>Duration by difficulty; pairs with small fire puff</td></tr>
+        <tr><td><b>Bite lunge</b></td><td><code>19 &rarr; 20</code></td><td>right 3/4 (flip for left)</td><td>0.12 s + 0.24 s hold</td><td>19 wind-up, 20 jaws-wide strike</td></tr>
+        <tr><td><b>Small fire puff</b></td><td><code>fire_01 &rarr; fire_08</code></td><td>right 3/4 (flip for left)</td><td>12 fps (&asymp;0.67 s)</td><td>01–02 inhale, 03–06 short flame, 07–08 smoke/settle</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card soft">
+      <h3>Asset Paths</h3>
+      <p style="margin:0;color:var(--muted);font-size:13px">
+        <code>assets/fat-crocodile-boss/fatboss_01.png</code> &hellip; <code>fatboss_20.png</code><br>
+        <code>assets/fat-crocodile-fire/fire_01.png</code> &hellip; <code>fire_08.png</code><br>
+        (mirrored under <code>public/assets/</code> for Vite runtime loading.)
+      </p>
+    </div>
+    <div class="card soft">
+      <h3>Sprite Setup (Three.js)</h3>
+      <p style="margin:0;color:var(--muted);font-size:13px">Foot-anchored billboard; <code>texture.colorSpace = SRGBColorSpace</code>, <code>material.toneMapped = false</code>, <code>transparent = true</code>, <code>depthWrite = false</code>. Preload once, share materials, keep ~5% padding around the sprite so spikes, snout and claws are never clipped.</p>
+    </div>
+  </div>
+</section>
+</main>
+<footer>Fat Crocodile Boss &middot; Aswan 630 m design sheet &middot; Running Clouds &middot; 20 body frames + 8 small-fire frames &middot; companion: <code>fat-crocodile-boss-aswan-630-sheet.png</code> and <code>fat-crocodile-boss-aswan-630-spec.md</code></footer>
+</div>
+
+<script>
+const B='../assets/fat-crocodile-boss/fatboss_', F='../assets/fat-crocodile-fire/fire_';
+const pad=n=>String(n).padStart(2,'0');
+const boss=(n,flip=false)=>({src:B+pad(n)+'.png',flip,n,label:'fatboss_'+pad(n)});
+const fire=(n,flip=false)=>({src:F+pad(n)+'.png',flip,n,label:'fire_'+pad(n)});
+
+const FRAMES={
+  1:['Front idle','Facing camera, hands on round belly; stable guard stance.'],
+  2:['Back idle','Spiked back ridge and thick tail sweeping right; tail is the readable silhouette.'],
+  3:['Left profile','Snout points left; cream belly forward, back plates and tail behind.'],
+  4:['Right profile','Snout points right; mirror counterpart of frame 03.'],
+  5:['Front walk 1','Toward camera, viewer-left foot lifted; step begins.'],
+  6:['Front walk 2','Toward camera, belly bounce with viewer-right foot lifted.'],
+  7:['Front walk 3','Toward camera, weight shifts right, viewer-right foot forward.'],
+  8:['Front walk 4','Toward camera, weight shifts left, viewer-left foot forward.'],
+  9:['Back walk 1','Away from camera, tail right, weight on left leg.'],
+  10:['Back walk 2','Away, tail swings left, right foot lifted.'],
+  11:['Back walk 3','Away, tail swings right, left foot lifted.'],
+  12:['Back walk 4','Away, tail left, heavy weight settle.'],
+  13:['Right walk 1','Right-facing side stride, near leg mid-swing.'],
+  14:['Right walk 2','Right-facing stride, rear leg pushing off.'],
+  15:['Right walk 3','Right-facing stride, front foot reaching forward.'],
+  16:['Right walk 4','Right-facing belly bob, front foot planted.'],
+  17:['Left side ready','Left-facing profile ready/turn frame; flip 13–16 for the rest of the left walk.'],
+  18:['Roar / Warning','Jaws wide open, head thrown back; attack telegraph paired with small fire puff.'],
+  19:['Bite wind-up','Low forward lean, mouth opening for the strike.'],
+  20:['Bite lunge','Open-jaw strike with arm thrust; contact frame of the attack.']
+};
+const FIRE_NOTE={
+  1:['Inhale','Cheeks puff, mouth closed; charge-up.'],
+  2:['Spark','Small ember at the lip, belly highlight brightens.'],
+  3:['Fire starts','Short orange tongue of flame leaves the mouth.'],
+  4:['Puff peak','Small, controlled flame jet; keep range short.'],
+  5:['Flare','Flame widens briefly with a light smoke edge.'],
+  6:['Taper','Flame thins into embers and wisps.'],
+  7:['Smoke','Last sparks fade into a small grey puff.'],
+  8:['Settle','Mouth closes, returns to neutral pose.']
+};
+
+const GROUPS=[
+  {title:'A · Idle / Turnaround (Directional Stance)',sub:'01–04 · واقف / اتجاهات',tag:'idle',
+   items:[1,2,3,4].map(n=>({n,dir:['Front','Back','Left','Right'][n-1],cls:''}))},
+  {title:'B · Walk Toward Camera (Forward)',sub:'05–08 · مشي جاي للكاميرا',tag:'front walk',
+   items:[5,6,7,8].map(n=>({n,dir:'Front',cls:''}))},
+  {title:'C · Walk Away (Backward)',sub:'09–12 · مشي رايح بضهره',tag:'back walk',
+   items:[9,10,11,12].map(n=>({n,dir:'Back',cls:''}))},
+  {title:'D · Side Walk Right &amp; Left Ready',sub:'13–17 · مشي جانبي',tag:'side walk',
+   items:[13,14,15,16,17].map(n=>({n,dir:n===17?'Left ready':'Right',cls:''}))},
+  {title:'E · Threat &amp; Bite Attack',sub:'18–20 · زعيق وعضّة',tag:'attack',
+   items:[18,19,20].map(n=>({n,dir:'Right 3/4',cls:'atk'}))}
+];
+const poseRoot=document.getElementById('poseGroups');
+for(const g of GROUPS){
+  const h=document.createElement('h3');h.innerHTML=g.title+' <span style="font-weight:400;color:var(--muted);font-size:11px;direction:rtl">'+g.sub+'</span>';
+  const wrap=document.createElement('div');wrap.className='grid g5';
+  for(const it of g.items){
+    const [title,desc]=FRAMES[it.n];
+    const c=document.createElement('div');c.className='frame-card';
+    c.innerHTML=`<div class="sprite-box"><img loading="lazy" src="${B+pad(it.n)}.png" alt="Frame ${pad(it.n)}"></div>
+      <div class="frame-head"><span class="num">${pad(it.n)}</span><span class="tag ${it.cls}">${it.dir}</span></div>
+      <div class="frame-title">${title}</div><p class="frame-desc">${desc}</p>`;
+    wrap.appendChild(c);
+  }
+  poseRoot.append(h,wrap);
+}
+const fireRoot=document.getElementById('fireGrid');
+for(let n=1;n<=8;n++){
+  const [title,desc]=FIRE_NOTE[n];
+  const c=document.createElement('div');c.className='frame-card';
+  c.innerHTML=`<div class="sprite-box"><img loading="lazy" src="${F+pad(n)}.png" alt="Fire frame ${pad(n)}"></div>
+    <div class="frame-head"><span class="num">F${pad(n)}</span><span class="tag atk">${title}</span></div>
+    <p class="frame-desc">${desc}</p>`;
+  fireRoot.appendChild(c);
+}
+
+const DIFFS={
+  easy:{name:'Easy',game:'beginner',hp:60,speed:'0.9 m/s',warn:'1.0 s',chain:'1 bite',cd:'2.2 s',dmg:'1 heart',fire:'puff every warning'},
+  medium:{name:'Medium',game:'medium (default)',hp:100,speed:'1.35 m/s',warn:'0.5 s',chain:'2 bites',cd:'1.3 s',dmg:'1 heart',fire:'puff every 2nd warning'},
+  hard:{name:'Hard',game:'hard',hp:160,speed:'1.9 m/s',warn:'0.25 s',chain:'3 hits + tail',cd:'0.7 s',dmg:'2 hearts*',fire:'puff every chain (+double enraged)'}
+};
+const SEQS={
+  front:{name:'Front Walk',fps:7,frames:[5,6,7,8].map(n=>boss(n)),note:'Walk toward the camera; 05→06→07→08 at 7 fps with a 2% step bob.'},
+  back:{name:'Back Walk',fps:7,frames:[9,10,11,12].map(n=>boss(n)),note:'Walk away from the camera; tail sweeps across 09→10→11→12 at 7 fps.'},
+  right:{name:'Right Walk',fps:7,frames:[13,14,15,16].map(n=>boss(n)),note:'Right-facing side walk; 13→14→15→16 at 7 fps.'},
+  left:{name:'Left Walk (Flip)',fps:7,frames:[17,...[13,14,15,16].map(n=>boss(n,true))],note:'17 is the left-facing ready frame; 13–16 flipped horizontally complete the left walk cycle.'},
+  idle:{name:'Idle / Turn',fps:2.5,frames:[1,4,2,3].map(n=>boss(n)),note:'Directional turnaround: 01 front, 04 right, 02 back, 03 left; slow 2.5 fps with subtle breathing bob.'},
+  attack:{name:'Roar + Bite',fps:0,type:'attack',frames:[boss(18),boss(19),boss(20)],note:'18 roar warning (duration by difficulty) → 19 wind-up 0.12 s → 20 lunge 0.24 s; optional small fire puff during the warning.'},
+  fire:{name:'Small Fire Puff',fps:12,type:'fire',frames:[...Array(8)].map((_,i)=>fire(i+1)),note:'fire_01→fire_08 at 12 fps (~0.67 s): inhale, spark, short orange flame, smoke, settle. Flip for left-facing targets.'}
+};
+let seqKey='front', diffKey='medium', idx=0, playing=true, flip=false, fireOn=true,
+    bossHp=DIFFS[diffKey].hp, timer=null, defeated=false;
+const $=id=>document.getElementById(id);
+
+function renderSeqBtns(){
+  $('seqBtns').innerHTML='';
+  for(const [k,s] of Object.entries(SEQS)){
+    const b=document.createElement('button');b.textContent=s.name;b.className=(k===seqKey?'active':'');
+    b.onclick=()=>{seqKey=k;idx=0;flip=false;renderSeqBtns();draw()};
+    $('seqBtns').appendChild(b);
+  }
+}
+function renderDiffBtns(){
+  $('diffBtns').innerHTML='';
+  for(const [k,d] of Object.entries(DIFFS)){
+    const b=document.createElement('button');b.textContent=d.name;b.className=(k===diffKey?'active':'');
+    b.onclick=()=>{diffKey=k;bossHp=d.hp;defeated=false;renderDiffBtns();renderStats();draw()};
+    $('diffBtns').appendChild(b);
+  }
+  const d=DIFFS[diffKey], enraged=diffKey==='hard'&&bossHp<=d.hp*.25;
+  $('hpFill').classList.toggle('enraged',enraged);
+  $('enrageNote').hidden=!enraged;
+  $('hpFill').style.width=(bossHp/d.hp*100)+'%';
+  $('hpText').textContent=Math.max(0,bossHp)+' / '+d.hp;
+}
+function renderStats(){
+  const d=DIFFS[diffKey];
+  $('diffStats').innerHTML=[
+    ['Boss HP',d.hp],['Speed',d.speed],['Warning',d.warn],['Attack chain',d.chain],
+    ['Cooldown',d.cd],['Damage',d.dmg],['Game key',d.game],['Fire tell',d.fire]
+  ].map(([k,v])=>`<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
+}
+function renderFilm(){
+  const seq=SEQS[seqKey],film=$('film');film.innerHTML='';
+  seq.frames.forEach((f,i)=>{
+    const b=document.createElement('button');b.className=(i===idx?'on':'');b.title=f.label+(f.flip?' (flipped)':'');
+    b.innerHTML=`<img src="${f.src}" alt="${f.label}"><span>${seq.type==='fire'?'F':'B'}${pad(f.n)}${f.flip?'F':''}</span>`;
+    b.onclick=()=>{idx=i;draw()};
+    film.appendChild(b);
+  });
+}
+function current(){
+  const seq=SEQS[seqKey];
+  if(seq.type==='fire'&&!fireOn)return {src:B+'18.png',flip:false,n:18,isFire:false,suppressed:true};
+  const f=seq.frames[idx%seq.frames.length];
+  return {src:f.src,flip:f.flip!==flip,n:f.n,isFire:seq.type==='fire'};
+}
+function draw(){
+  const seq=SEQS[seqKey],c=current(),d=DIFFS[diffKey];
+  $('stageImg').src=c.src;
+  const bob=(seq.type==='attack'||seq.type==='fire')?0:[0,-2,-1,-2.5][idx%4];
+  $('stageImg').style.transform=(c.flip?'scaleX(-1) ':'')+'translateY('+bob+'%)';
+  $('statePill').textContent=(seq.name).toUpperCase()+' · '+(c.isFire?'fire_':'fatboss_')+pad(c.n)+(c.flip?' [FLIP]':'');
+  $('warnPill').classList.toggle('on',(seq.type==='attack'&&idx===0)||(seq.type==='fire'&&idx>=2&&idx<=5&&fireOn));
+  $('frameNote').textContent=c.suppressed?'Fire puff OFF — showing roar frame 18 instead. Turn fire ON to preview the 8-frame small breath.'
+    :c.isFire?FIRE_NOTE[c.n][0]+' — '+FIRE_NOTE[c.n][1]:FRAMES[c.n][0]+' — '+FRAMES[c.n][1];
+  renderFilm();renderDiffBtns();
+  clearTimeout(timer);
+  if(!playing||defeated)return;
+  let delay;
+  if(seq.type==='attack'){
+    const warnMs=diffKey==='easy'?1000:diffKey==='medium'?500:250;
+    delay=idx===0?warnMs:(idx===1?120:240);
+  } else delay=1000/seq.fps;
+  timer=setTimeout(()=>{idx=(idx+1)%seq.frames.length;draw()},delay);
+}
+$('playBtn').onclick=()=>{playing=!playing;$('playBtn').innerHTML=playing?'&#10074;&#10074; Pause':'&#9654; Play';$('playBtn').classList.toggle('active',playing);draw()};
+$('stepBtn').onclick=()=>{playing=false;$('playBtn').innerHTML='&#9654; Play';$('playBtn').classList.remove('active');idx=(idx+1)%SEQS[seqKey].frames.length;draw()};
+$('flipBtn').onclick=()=>{flip=!flip;$('flipBtn').classList.toggle('active',flip);draw()};
+$('fireToggle').onclick=()=>{fireOn=!fireOn;$('fireToggle').textContent='Breathe small fire: '+(fireOn?'ON':'OFF');$('fireToggle').classList.toggle('active',fireOn);draw()};
+$('hitBtn').onclick=()=>{bossHp=Math.max(0,bossHp-20);if(bossHp===0){defeated=true;$('statePill').textContent='DEFEATED · ROAD OPEN';$('warnPill').classList.remove('on')}renderDiffBtns();};
+$('resetBtn').onclick=()=>{bossHp=DIFFS[diffKey].hp;defeated=false;idx=0;renderDiffBtns();draw()};
+renderSeqBtns();renderDiffBtns();renderStats();draw();
+</script>
+</body>
+</html>
