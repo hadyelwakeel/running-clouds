@@ -43,6 +43,7 @@ const BOBO_LAUGH_SRC = '/audio/bobo-laugh.mp3';
 const SOFI_LAUGH_SRC = '/audio/sofi-laugh.mp3';
 const SOFI_HIT_SRC = '/audio/sofi-hit.mp3';
 const RASHIDA_GOAT_SRC = '/audio/rashida-goat.mp3';
+const BAKKAR_CALL_RASHIDA_SRC = '/audio/bakkar-calls-rashida.mp3';
 const CROC_SOUND_SRC = '/audio/crocodile-sound.mp3';
 const GIZA_MONSTER_SRC = '/audio/pharaoh-monster.mp3';
 const FALL_LOSE_SRC = '/audio/fall-lose.mp3';
@@ -373,6 +374,7 @@ let chapterSwitchToken = 0;
   let midLaughPlayed = false;
   let sofiLaugh400Played = false;
   let rashidaBleatCooldown = 0;
+  let bakkarCallRashidaCooldown = 0;
   let jumpBuffer = 0;
   let coyote = 0;
   let touchJumpHeld = false;
@@ -541,6 +543,7 @@ let chapterSwitchToken = 0;
     if (selectedHero !== 'bakkar') return;
     rashida.update(dt, player, camera, elapsed);
     rashidaBleatCooldown = Math.max(0, rashidaBleatCooldown - dt);
+    bakkarCallRashidaCooldown = Math.max(0, bakkarCallRashidaCooldown - dt);
     const dx = rashida.mesh.position.x - player.pos.x;
     const dz = rashida.mesh.position.z - player.pos.z;
     const dist = Math.hypot(dx, dz);
@@ -549,6 +552,17 @@ let chapterSwitchToken = 0;
     if (rashidaBleatCooldown <= 0 && playerSpeed > 1.2 && dist > 3.2) {
       audio.playSfx(RASHIDA_GOAT_SRC, { volume: 0.28 });
       rashidaBleatCooldown = 7 + Math.random() * 6;
+    }
+
+    // when Rashida is far and not visible on screen, Bakkar calls her (all maps)
+    if (bakkarCallRashidaCooldown <= 0 && dist > 8) {
+      const p = rashida.mesh.position.clone();
+      p.project(camera);
+      const onScreen = p.z > -1 && p.z < 1 && p.x >= -1.15 && p.x <= 1.15 && p.y >= -1.15 && p.y <= 1.15;
+      if (!onScreen) {
+        audio.playSfx(BAKKAR_CALL_RASHIDA_SRC, { volume: 0.2 });
+        bakkarCallRashidaCooldown = 14 + Math.random() * 10;
+      }
     }
   }
 
@@ -694,6 +708,7 @@ let chapterSwitchToken = 0;
     midLaughPlayed = false;
     sofiLaugh400Played = false;
     rashidaBleatCooldown = 0;
+    bakkarCallRashidaCooldown = 0;
     touchJumpHeld = false;
     joystick.x = joystick.y = 0;
     joystick.pointerId = null;
