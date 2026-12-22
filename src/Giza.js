@@ -5,8 +5,8 @@ export const path = d => 2.1 * sin(d * 0.055) + 1.2 * sin(d * 0.11)
 export const sections = ['بوابة الجيزة', 'بين الأهرامات', 'أبو الهول والمعابد', 'معبد الذهب']
 export const section = d => sections[Math.min(3, Math.max(0, Math.floor(d / 180)))]
 export const platforms = Array.from({ length: 36 }, (_, i) => ({
-  start: i ? 20 * i + 0.65 : -11,
-  end: i === 35 ? 729 : 20 * i + 19.35,
+  start: i ? 20 * i + 1.7 : -11,
+  end: i === 35 ? 729 : 20 * i + 18.3,
   x: path(i * 20 + 10), halfWidth: 5.1, height: 0
 }))
 export const motes = Array.from({ length: 180 }, (_, i) => {
