@@ -2137,3 +2137,11 @@ body.is-touch .menu-rotate{ display:inline-flex; }
 
 .chapter-start-row{ display:flex; justify-content:flex-end; margin-top:14px; }
 @media (max-width: 720px){ .chapter-start-row{ justify-content:stretch; } .chapter-start-row .start-game-btn{ width:100%; } }
+
+.hero-select-head{ display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:10px; }
+.hero-select-head .hero-select-label{ margin:0; flex:1; }
+.hero-select-head .start-game-btn{ margin-left:auto; flex:0 0 auto; }
+@media (max-width: 720px){
+  .hero-select-head{ flex-direction:column; align-items:stretch; }
+  .hero-select-head .start-game-btn{ width:100%; }
+}
