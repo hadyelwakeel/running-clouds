@@ -1632,10 +1632,17 @@ function boot() {
       if (ad < Math.PI * 0.35) viewSector = 'back';
       else if (ad > Math.PI * 0.50) viewSector = 'front';
       else viewSector = (yawDiff > 0 ? 'right' : 'left');
+
+      // Movement relative to camera (used for facing/flip decisions).
+      const camRightX = Math.cos(cam.yaw);
+      const camRightZ = -Math.sin(cam.yaw);
+      const moveRight = player.vel.x * camRightX + player.vel.z * camRightZ;
+      // moveForward positive = moving away from camera (same as cam forward).
+      const moveForward = moveForwardDot;
+
       // When moving backward toward camera, show the face/front views.
       if (movingBackward) {
-        const side = (typeof moveRight !== 'undefined' ? moveRight : (player.vel.x * Math.cos(cam.yaw) + player.vel.z * (-Math.sin(cam.yaw))));
-        if (Math.abs(side) > 0.55) viewSector = side > 0 ? 'right' : 'left';
+        if (Math.abs(moveRight) > 0.55) viewSector = moveRight > 0 ? 'right' : 'left';
         else viewSector = 'front';
       } else if (player.speed > 0.35 && moveForwardDot > 0.15) {
         // Moving forward: keep back-oriented views.
@@ -1643,10 +1650,6 @@ function boot() {
       }
       const frontView = viewSector === 'front';
       // Flip horizontally based on movement relative to camera so body/face turns with direction.
-      const camRightX = Math.cos(cam.yaw);
-      const camRightZ = -Math.sin(cam.yaw);
-      const moveRight = player.vel.x * camRightX + player.vel.z * camRightZ;
-      const moveForward = -(player.vel.x * (-Math.sin(cam.yaw)) + player.vel.z * (-Math.cos(cam.yaw)));
       // Use stronger of lateral/forward signal; flip when there's clear sideways intent.
       if (Math.abs(moveRight) > 0.12) {
         hero.setFacing(moveRight > 0 ? -1 : 1);
