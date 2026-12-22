@@ -40,6 +40,7 @@ const MAP_AMBIENCE_VOLUME = 0.18;
 // Character SFX.
 const BOBO_LAUGH_SRC = '/audio/bobo-laugh.mp3';
 const SOFI_LAUGH_SRC = '/audio/sofi-laugh.mp3';
+const SOFI_HIT_SRC = '/audio/sofi-hit.mp3';
 const FALL_LOSE_SRC = '/audio/fall-lose.mp3';
 const RUN_LOOP_SRC = '/audio/run-gravel.mp3';
 
@@ -1651,7 +1652,7 @@ function boot() {
             }
             world.burst(center, '#b487ff', '#ff8ee1', 22, 4.4);
             flashScreen('radial-gradient(circle at 50% 55%, rgba(233,176,255,0.65), rgba(120,73,206,0.25))', 0.58, 460);
-            audio.hit();
+            if (selectedHero === 'girl') audio.playSfx(SOFI_HIT_SRC, { volume: 0.85 }); else audio.hit();
             hero.play('collision', { force: true, onEnd: () => { hero.play('idle', { force: true }); } });
             break;
           }
@@ -1690,7 +1691,7 @@ function boot() {
             }
             world.burst(center, '#ffcf7a', '#d7a44a', 18, 3.8);
             flashScreen('radial-gradient(circle at 50% 55%, rgba(255,214,130,0.55), rgba(130,90,30,0.2))', 0.52, 420);
-            audio.hit();
+            if (selectedHero === 'girl') audio.playSfx(SOFI_HIT_SRC, { volume: 0.85 }); else audio.hit();
             hero.play('collision', { force: true, onEnd: () => { hero.play('idle', { force: true }); } });
             break;
           }
