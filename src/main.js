@@ -587,7 +587,7 @@ function boot() {
   function resetPlayerToStart() {
     if (chapter === 'aswan' || chapter === 'cairo') {
       const startPlat = chapter === 'cairo' ? Cairo.platforms[0] : Aswan.platforms[0];
-      const sx = 0;
+      const sx = startPlat.x;
       const sz = 0;
       const sy = 0;
       player.pos.set(sx, sy, sz);
@@ -738,7 +738,7 @@ function boot() {
     if (cairoLevel) { applyChapterVisuals(); return true; }
     try {
       showToast('Loading Cairo...', 'gold', 1200);
-      const level = await Cairo.createCairo(scene);
+      const level = await Cairo.createCairo(scene, import.meta.env.BASE_URL + 'cairo/');
       if (token !== cairoLoadToken) { try { level.dispose(); } catch {} return false; }
       if (chapter !== 'cairo') { try { level.dispose(); } catch {} return false; }
       cairoLevel = level;

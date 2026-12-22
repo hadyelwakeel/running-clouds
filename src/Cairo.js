@@ -18,7 +18,7 @@ export function floorAt(x, d) {
   return d >= p.start && d <= p.end && Math.abs(x - p.x) <= p.halfWidth ? 0 : null
 }
 
-export async function createCairo(scene) {
+export async function createCairo(scene, url = './cairo/') {
   let seed = 77, rand = () => ((seed = seed * 16807 % 2147483647) / 2147483647)
   const root = new T.Group()
   const old = [scene.background, scene.fog]
@@ -26,6 +26,11 @@ export async function createCairo(scene) {
   scene.add(root)
   scene.background = new T.Color(0xffd7a1)
   scene.fog = new T.FogExp2(0xffdcae, 0.0085)
+
+  // Reference landmark (Pinterest reference) used as a visible in-map backdrop.
+  const loader = new T.TextureLoader()
+  let refTex = null
+  try { refTex = await loader.loadAsync(url + 'reference.jpg'); refTex.colorSpace = T.SRGBColorSpace } catch (e) { console.warn('Cairo reference image failed to load', e) }
 
   function add(parent, g, m, x = 0, y = 0, z = 0) {
     const o = new T.Mesh(g, m); o.position.set(x, y, z); parent.add(o); materials.add(m); geos.add(g); return o
@@ -46,7 +51,9 @@ export async function createCairo(scene) {
     fragmentShader: `varying vec3 p;uniform float t;void main(){float d=distance(cameraPosition,p);vec2 u=p.xz;
     float rip=sin(u.y*.35+sin(u.x*.18))*0.5+sin(u.x*.27-u.y*.22)*0.5;float dune=.5+.5*sin(u.x*.08+u.y*.03);
     vec3 c=mix(vec3(.90,.72,.42),vec3(.76,.56,.30),smoothstep(-.8,.8,rip)*.35+dune*.35);c=mix(c,vec3(1.,.86,.62),smoothstep(30.,140.,d));
-    gl_FragColor=vec4(c,1.); #include <colorspace_fragment> }`
+    gl_FragColor=vec4(c,1.);
+    #include <colorspace_fragment>
+  }`
   }), 0, -1.55, -360); sandSea.rotation.x = -PI / 2
 
   const lit = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })
@@ -96,10 +103,29 @@ export async function createCairo(scene) {
   }
 
   // big distant pyramids (hero landmark at end)
+  group = new T.Group(); root.add(group); batches = new Map()
   pyramid(path(700) - 18, -1.2, -735, 44, 28, 0xd2aa63)
   pyramid(path(700) + 10, -1.2, -760, 32, 21, 0xcfa45d)
   pyramid(path(700) + 34, -1.2, -748, 20, 13, 0xdab46f)
   sphinx(path(700) - 38, -1.2, -708, 1.2)
+  flush()
+
+  // Reference-inspired landmark billboard (from provided Pinterest reference)
+  if (refTex) {
+    const refMat = new T.MeshBasicMaterial({ map: refTex, transparent: true, toneMapped: false })
+    materials.add(refMat)
+    const refPlane = new T.PlaneGeometry(1, 1)
+    geos.add(refPlane)
+    const ref = new T.Mesh(refPlane, refMat)
+    ref.position.set(path(680), 16, -718)
+    ref.scale.set(52, 34, 1)
+    root.add(ref)
+    const ref2 = new T.Mesh(refPlane, refMat)
+    ref2.position.set(path(360) + 34, 12, -365)
+    ref2.scale.set(34, 22, 1)
+    ref2.rotation.y = -0.35
+    root.add(ref2)
+  }
 
   for (let j = 0; j < 18; j++) {
     group = new T.Group(); root.add(group); chunks.push(group); batches = new Map()
@@ -148,7 +174,7 @@ export async function createCairo(scene) {
     for (let j = 0; j < chunks.length; j++) chunks[j].visible = j * 40 < distance + 150 && j * 40 > distance - 65
   }
   update(0, 0)
-  return { root, update, dispose() { root.removeFromParent(); root.traverse(o => { if (o.isInstancedMesh) o.dispose() }); for (let m of materials) m.dispose(); for (let g of geos) g.dispose();[scene.background, scene.fog] = old } }
+  return { root, update, dispose() { root.removeFromParent(); root.traverse(o => { if (o.isInstancedMesh) o.dispose() }); for (let m of materials) m.dispose(); for (let g of geos) g.dispose(); if (refTex) refTex.dispose(); [scene.background, scene.fog] = old } }
 }
 
 const key = 'runningClouds.chapter3.cairo'
