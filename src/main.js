@@ -37,6 +37,8 @@ const BAKKAR_ASWAN_MUSIC_SRC = '/audio/bakkar-aswan.mp3';
 const BAKKAR_ASWAN_MUSIC_VOLUME = 0.16; // lower so SFX remain audible
 const MAP_AMBIENCE_SRC = '/audio/map1-birds.mp3';
 const MAP_AMBIENCE_VOLUME = 0.18;
+const DESERT_WIND_SRC = '/audio/wind-desert.mp3';
+const DESERT_WIND_VOLUME = 0.10;
 
 // Character SFX.
 const BOBO_LAUGH_SRC = '/audio/bobo-laugh.mp3';
@@ -71,7 +73,10 @@ function boot() {
 
   const audio = createAudio();
   audio.setMusic(MAP_MUSIC_SRC, { volume: MAP_MUSIC_VOLUME, loop: true });
-  audio.setAmbienceTrack(MAP_AMBIENCE_SRC, { volume: MAP_AMBIENCE_VOLUME, loop: true });
+  {
+    const a = currentAmbience();
+    audio.setAmbienceTrack(a.src, { volume: a.volume, loop: true });
+  }
   audio.setRunLoop(RUN_LOOP_SRC, { volume: 0.28 });
   document.body.classList.toggle('is-touch', touchDevice);
   document.body.classList.toggle('is-muted', audio.isMuted());
@@ -133,6 +138,13 @@ let chapterSwitchToken = 0;
     return { src: MAP_MUSIC_SRC, volume: MAP_MUSIC_VOLUME };
   }
 
+  function currentAmbience() {
+    if (chapter === 'cairo') {
+      return { src: DESERT_WIND_SRC, volume: DESERT_WIND_VOLUME };
+    }
+    return { src: MAP_AMBIENCE_SRC, volume: MAP_AMBIENCE_VOLUME };
+  }
+
   function applyMusicForContext() {
     const m = currentMusic();
     const sliderRaw = ui && ui.musicVolume ? Number(ui.musicVolume.value) : NaN;
@@ -141,6 +153,14 @@ let chapterSwitchToken = 0;
     const volume = slider == null ? m.volume : slider * scale;
     audio.setMusic(m.src, { volume, loop: true });
     if (state === 'playing' && !audio.isMuted()) audio.playMusic();
+  }
+
+  function applyAmbienceForContext() {
+    const a = currentAmbience();
+    const sliderRaw = ui && ui.ambienceVolume ? Number(ui.ambienceVolume.value) : NaN;
+    const vol = Number.isFinite(sliderRaw) ? Math.max(0, Math.min(100, sliderRaw)) / 100 : a.volume;
+    audio.setAmbienceTrack(a.src, { volume: vol, loop: true });
+    if (state === 'playing' && !audio.isMuted()) audio.playAmbienceTrack();
   }
 
   function makeAswanMoteVisuals() {
@@ -447,6 +467,7 @@ let chapterSwitchToken = 0;
       if (selectedHero === id) hero.play(hero.mode || 'idle', { force: true, restart: true });
     }).catch(() => {});
     applyMusicForContext();
+    applyAmbienceForContext();
     if (opts.announce) {
       const def = heroDefs[id];
       showToast(`${def.name} is ready to run`, 'gold', 1400);
@@ -857,6 +878,7 @@ let chapterSwitchToken = 0;
     resetRunState();
     syncChapterUi();
     applyMusicForContext();
+    applyAmbienceForContext();
     return true;
   }
 
@@ -1507,7 +1529,8 @@ let chapterSwitchToken = 0;
 
   ui.ambienceVolume.addEventListener('input', (e) => {
     const v = Math.max(0, Math.min(100, Number(e.target.value))) / 100;
-    audio.setAmbienceTrack(MAP_AMBIENCE_SRC, { volume: v, loop: true });
+    const a = currentAmbience();
+    audio.setAmbienceTrack(a.src, { volume: v, loop: true });
     if (state === 'playing' && !audio.isMuted()) audio.playAmbienceTrack();
   });
 
