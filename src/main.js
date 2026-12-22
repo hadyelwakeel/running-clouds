@@ -375,6 +375,7 @@ let chapterSwitchToken = 0;
   let sofiLaugh400Played = false;
   let rashidaBleatCooldown = 0;
   let bakkarCallRashidaCooldown = 0;
+  let bakkarCallMilestones = { 200: false, 500: false, 700: false };
   let jumpBuffer = 0;
   let coyote = 0;
   let touchJumpHeld = false;
@@ -709,6 +710,7 @@ let chapterSwitchToken = 0;
     sofiLaugh400Played = false;
     rashidaBleatCooldown = 0;
     bakkarCallRashidaCooldown = 0;
+    bakkarCallMilestones = { 200: false, 500: false, 700: false };
     touchJumpHeld = false;
     joystick.x = joystick.y = 0;
     joystick.pointerId = null;
@@ -1994,6 +1996,15 @@ let chapterSwitchToken = 0;
     if (!sofiLaugh400Played && selectedHero === 'girl' && maxDistance >= 400) {
       sofiLaugh400Played = true;
       audio.playSfx(SOFI_LAUGH_SRC, { volume: 0.72 });
+    }
+
+    if (selectedHero === 'bakkar') {
+      for (const m of [200, 500, 700]) {
+        if (!bakkarCallMilestones[m] && maxDistance >= m) {
+          bakkarCallMilestones[m] = true;
+          audio.playSfx(BAKKAR_CALL_RASHIDA_SRC, { volume: 0.22 });
+        }
+      }
     }
 
     if (!hasShownOpeningToast && runTime > 0.75) {
