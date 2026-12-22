@@ -73,10 +73,6 @@ function boot() {
 
   const audio = createAudio();
   audio.setMusic(MAP_MUSIC_SRC, { volume: MAP_MUSIC_VOLUME, loop: true });
-  {
-    const a = currentAmbience();
-    audio.setAmbienceTrack(a.src, { volume: a.volume, loop: true });
-  }
   audio.setRunLoop(RUN_LOOP_SRC, { volume: 0.28 });
   document.body.classList.toggle('is-touch', touchDevice);
   document.body.classList.toggle('is-muted', audio.isMuted());
@@ -108,6 +104,10 @@ function boot() {
   let chapter =
     (savedChapter === 'cairo' && Giza.isCairoUnlocked()) ? 'cairo' :
     (savedChapter === 'aswan' && Aswan.isAswanUnlocked()) ? 'aswan' : 'skyway';
+  {
+    const a = currentAmbience();
+    audio.setAmbienceTrack(a.src, { volume: a.volume, loop: true });
+  }
   let aswanLevel = null;
   let aswanRun = null;
   let aswanLoadToken = 0;
