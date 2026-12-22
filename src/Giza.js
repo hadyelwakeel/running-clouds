@@ -1,8 +1,8 @@
 import * as T from 'three'
-const { sin, cos, PI } = Math
+const { sin, cos, PI, abs, min, max } = Math
 export const length = 720
 export const path = d => 2.1 * sin(d * 0.055) + 1.2 * sin(d * 0.11)
-export const sections = ['بوابة الهرم', 'طريق أبو الهول', 'هضبة الجيزة', 'قمة الأفق']
+export const sections = ['بوابة الجيزة', 'بين الأهرامات', 'أبو الهول والمعابد', 'معبد الذهب']
 export const section = d => sections[Math.min(3, Math.max(0, Math.floor(d / 180)))]
 export const platforms = Array.from({ length: 36 }, (_, i) => ({
   start: i ? 20 * i + 0.65 : -11,
@@ -22,171 +22,256 @@ export async function createCairo(scene, url = './cairo/') {
   let seed = 77, rand = () => ((seed = seed * 16807 % 2147483647) / 2147483647)
   const root = new T.Group()
   const old = [scene.background, scene.fog]
-  const chunks = [], moving = [], materials = new Set(), geos = new Set()
+  const chunks = [], movers = [], mats = new Set(), geos = new Set(), texes = []
   scene.add(root)
-  scene.background = new T.Color(0xffd7a1)
-  scene.fog = new T.FogExp2(0xffdcae, 0.0085)
+  scene.background = new T.Color(0x9fd2ff)
+  scene.fog = new T.FogExp2(0xf3d7a8, 0.0068)
 
-  // Reference landmark (Pinterest reference) used as a visible in-map backdrop.
   const loader = new T.TextureLoader()
-  let refTex = null
-  try { refTex = await loader.loadAsync(url + 'reference.jpg'); refTex.colorSpace = T.SRGBColorSpace } catch (e) { console.warn('Cairo reference image failed to load', e) }
+  const loadTex = async (name) => { try { const t = await loader.loadAsync(url + name); t.colorSpace = T.SRGBColorSpace; texes.push(t); return t } catch { return null } }
+  const refTex = await loadTex('reference.jpg')
 
-  function add(parent, g, m, x = 0, y = 0, z = 0) {
-    const o = new T.Mesh(g, m); o.position.set(x, y, z); parent.add(o); materials.add(m); geos.add(g); return o
-  }
-  const sky = add(root, new T.SphereGeometry(340, 32, 16), new T.ShaderMaterial({
-    side: T.BackSide, depthWrite: false,
-    vertexShader: 'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `varying vec3 v;void main(){vec3 n=normalize(v);float h=max(0.,n.y);float s=distance(n,normalize(vec3(.45,.23,-1.)));
-    vec3 c=mix(vec3(1.,.78,.52),vec3(.2,.56,.92),smoothstep(-.05,.55,h));c+=vec3(1.,.72,.35)*(.35/(.08+s*4.)+1.-smoothstep(.03,.05,s));
-    c=mix(c,vec3(.98,.84,.62),pow(1.-h,2.2)*.35);gl_FragColor=vec4(c,1.);
-    #include <colorspace_fragment>
+  // Warm sunlight
+  const sun = new T.DirectionalLight(0xffe2b0, 1.15); sun.position.set(-40, 70, 20); root.add(sun)
+  const amb = new T.AmbientLight(0xfff1d8, 0.72); root.add(amb)
+  const hemi = new T.HemisphereLight(0xcfe8ff, 0xd8b06a, 0.45); root.add(hemi)
+
+  function add(parent, g, m, x=0,y=0,z=0){ const o=new T.Mesh(g,m); o.position.set(x,y,z); parent.add(o); mats.add(m); geos.add(g); return o }
+  function mark(o){ if(o.geometry) geos.add(o.geometry); if(o.material){ if(Array.isArray(o.material)) o.material.forEach(m=>mats.add(m)); else mats.add(o.material);} }
+
+  // Sky dome (golden hour)
+  const sky = add(root, new T.SphereGeometry(420, 32, 16), new T.ShaderMaterial({
+    side:T.BackSide, depthWrite:false,
+    uniforms:{ sunDir:{value:new T.Vector3(-0.5,0.28,-1).normalize()} },
+    vertexShader:'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader:`uniform vec3 sunDir; varying vec3 v; void main(){
+      vec3 n=normalize(v); float h=max(0.,n.y); float s=max(dot(n,sunDir),0.);
+      vec3 top=vec3(0.34,0.67,0.98); vec3 mid=vec3(0.78,0.88,0.98); vec3 hor=vec3(1.0,0.84,0.62);
+      vec3 c=mix(hor, mix(mid,top,smoothstep(0.15,0.75,h)), smoothstep(0.0,0.35,h));
+      c += vec3(1.0,0.78,0.45)*pow(s,140.0)*2.2;
+      c += vec3(1.0,0.62,0.35)*pow(s,10.0)*0.25;
+      gl_FragColor=vec4(c,1.0);
+      #include <colorspace_fragment>
     }`
   }))
-  const clock = { value: 0 }
-  const sandSea = add(root, new T.PlaneGeometry(420, 1200), new T.ShaderMaterial({
-    uniforms: { t: clock },
-    vertexShader: `varying vec3 p;void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-    fragmentShader: `varying vec3 p;uniform float t;void main(){float d=distance(cameraPosition,p);vec2 u=p.xz;
-    float rip=sin(u.y*.35+sin(u.x*.18))*0.5+sin(u.x*.27-u.y*.22)*0.5;float dune=.5+.5*sin(u.x*.08+u.y*.03);
-    vec3 c=mix(vec3(.90,.72,.42),vec3(.76,.56,.30),smoothstep(-.8,.8,rip)*.35+dune*.35);c=mix(c,vec3(1.,.86,.62),smoothstep(30.,140.,d));
-    gl_FragColor=vec4(c,1.);
-    #include <colorspace_fragment>
-  }`
-  }), 0, -1.55, -360); sandSea.rotation.x = -PI / 2
 
-  const lit = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })
-  const cube = new T.BoxGeometry(), stone = new T.DodecahedronGeometry(1), pole = new T.CylinderGeometry(.74, 1, 1, 9)
-  const dome = new T.SphereGeometry(1, 12, 6, 0, PI * 2, 0, PI / 2)
-  const greens = [0x4f8a3a, 0x6aa34a, 0x8ba84a, 0x3e7a45], rocks = [0xc89a67, 0xd7b07a, 0xb88757, 0xe2c08a]
+  // Distant dunes / sand sea
+  const sandSea = add(root, new T.PlaneGeometry(520, 1400, 1, 1), new T.ShaderMaterial({
+    uniforms:{ fogC:{value:new T.Color(0xf3d7a8)}, fogD:{value:0.0068} },
+    vertexShader:`varying vec3 wp; void main(){ vec4 w=modelMatrix*vec4(position,1.); wp=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+    fragmentShader:`varying vec3 wp; uniform vec3 fogC; uniform float fogD; void main(){
+      float d=distance(cameraPosition,wp);
+      float bands = sin(wp.z*0.035 + sin(wp.x*0.02)*1.8)*0.5 + sin(wp.x*0.06 + wp.z*0.01)*0.5;
+      float rip = sin(wp.x*1.7 + wp.z*0.22) * sin(wp.z*0.8)*0.04;
+      vec3 sandA=vec3(0.93,0.78,0.52); vec3 sandB=vec3(0.78,0.60,0.36); vec3 sandC=vec3(0.98,0.87,0.66);
+      vec3 c=mix(sandB,sandA,smoothstep(-1.0,1.0,bands));
+      c=mix(c,sandC,smoothstep(0.6,1.0,bands)*0.35);
+      c+=rip;
+      float fog=1.0-exp(-d*fogD*0.65);
+      c=mix(c,fogC,fog);
+      gl_FragColor=vec4(c,1.0);
+      #include <colorspace_fragment>
+    }`
+  }), 0, -1.65, -360); sandSea.rotation.x = -PI/2
+
+  // Nile strip (selected section)
+  const nile = add(root, new T.PlaneGeometry(34, 220, 1, 1), new T.MeshStandardMaterial({ color:0x4fa7c8, roughness:0.18, metalness:0.05, transparent:true, opacity:0.92 }), 56, -1.1, -330)
+  nile.rotation.x = -PI/2
+  const nile2 = add(root, new T.PlaneGeometry(26, 170, 1, 1), new T.MeshStandardMaterial({ color:0x5ab6d2, roughness:0.2, metalness:0.05, transparent:true, opacity:0.9 }), -58, -1.1, -560)
+  nile2.rotation.x = -PI/2
+
+  const lit = new T.MeshStandardMaterial({ vertexColors:true, roughness:0.92, metalness:0.03, side:T.FrontSide })
+  const litDouble = new T.MeshStandardMaterial({ vertexColors:true, roughness:0.9, metalness:0.03, side:T.DoubleSide })
+  mats.add(lit); mats.add(litDouble)
+  const box = new T.BoxGeometry(), cyl = new T.CylinderGeometry(1,1,1,8), cone = new T.ConeGeometry(1,1,4), sph = new T.SphereGeometry(1,10,8), dode = new T.DodecahedronGeometry(1,0), plane = new T.PlaneGeometry(1,1)
+  ;[box,cyl,cone,sph,dode,plane].forEach(g=>geos.add(g))
   let batches, group
-  const dummy = new T.Object3D()
-  function shape(g, c, x, y, z, w, h, b, ry = 0, rz = 0, rx = 0) {
-    dummy.position.set(x, y, z); dummy.rotation.set(rx, ry, rz); dummy.scale.set(w, h, b); dummy.updateMatrix()
-    if (!batches.has(g)) batches.set(g, [])
-    batches.get(g).push([dummy.matrix.clone(), c])
-  }
-  function flush() {
-    for (const [g, items] of batches) {
-      if (!g.attributes.color) {
-        const n = g.attributes.normal, cols = []
-        for (let i = 0; i < n.count; i++) { let k = .52 + .34 * n.getY(i) + .12 * n.getZ(i) - .16 * n.getX(i); cols.push(k + .20, k + .14, k + .08) }
-        g.setAttribute('color', new T.Float32BufferAttribute(cols, 3))
-      }
-      let o = new T.InstancedMesh(g, lit, items.length); group.add(o); geos.add(g); materials.add(lit)
-      items.forEach(([mat, c], i) => { o.setMatrixAt(i, mat); o.setColorAt(i, new T.Color(c)) }); o.computeBoundingSphere()
-    }
-  }
-  function tri(v) { let g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(v, 3)); g.computeVertexNormals(); return g }
-  const leaf = tri([0,0,0,.52,.35,-.085,.52,.45,0,0,0,0,.52,.45,0,.52,.35,.085,.52,.35,-.085,1,.04,0,.52,.45,0,.52,.45,0,1,.04,0,.52,.35,.085])
-  const fr = []
-  for (let i = 1; i <= 12; i++) { const a = i / 13, y = .38 * sin(PI * a), w = .19 * (1 - a * .7); for (let sign of [-1, 1]) fr.push(a, y, 0, a + .08, .38 * sin(PI * (a + .08)), 0, a + .14, y - .19, w * sign) }
-  const fringe = tri(fr)
+  const dummy = new T.Object3D(); const col = new T.Color()
+  function put(g,c,x,y,z,sx,sy,sz,ry=0,rx=0,rz=0){ dummy.position.set(x,y,z); dummy.rotation.set(rx,ry,rz); dummy.scale.set(sx,sy,sz); dummy.updateMatrix(); if(!batches.has(g)) batches.set(g,[]); batches.get(g).push([dummy.matrix.clone(),c]) }
+  function flush(double=false){ for(const [g,items] of batches){ if(!g.attributes.color){ const n=g.attributes.normal; const arr=[]; for(let i=0;i<n.count;i++){ const k=.62+.28*n.getY(i)+.1*n.getZ(i)-.12*n.getX(i); arr.push(k+.06,k+.02, k-0.02) } g.setAttribute('color', new T.Float32BufferAttribute(arr,3)) } const m = new T.InstancedMesh(g, double?litDouble:lit, items.length); m.receiveShadow=false; m.castShadow=false; group.add(m); items.forEach(([mat,c],i)=>{ m.setMatrixAt(i,mat); col.set(c); m.setColorAt(i,col) }); m.instanceMatrix.needsUpdate=true; if(m.instanceColor) m.instanceColor.needsUpdate=true; m.computeBoundingSphere(); geos.add(g); } batches.clear() }
 
-  function palm(x, y, z, h) {
-    shape(pole, 0x8a5a34, x, y + h / 2, z, .168, h, .168, 0, .07)
-    for (let i = 0; i < 13; i++) { const a = i * 2.4, k = (i % 5 - 2) * .25; for (let g of [leaf, fringe]) shape(g, greens[i % 4], x - h * .035, y + h, z, h * .56, h * .49, h * .58, a, k) }
+  function palm(x,y,z,h=4.5){ put(cyl,0x7a5635,x,y+h/2,z,0.16,h,0.16,0,0,0.06); for(let i=0;i<10;i++){ const a=i*0.628; put(box,0x5f8f3a, x+cos(a)*h*0.28, y+h-0.1+sin(i)*0.05, z+sin(a)*h*0.28, h*0.75,0.06,0.22, a,-0.55,0) } put(sph,0x7a5a2a,x,y+h*0.96,z,0.22,0.22,0.22) }
+  function pyramid(x,y,z,size,h,c=0xd8b06b){ for(let i=0;i<7;i++){ const t=i/7; const w=size*(1-t); put(box,c, x, y+t*h + h/14, z, w, h/7.2, w, PI/4) } put(box,0xe9c985,x,y+h*0.96,z,size*0.08,h*0.12,size*0.08,PI/4) }
+  function sphinx(x,y,z,s=1){ put(box,0xd2a864,x,y+1.1*s,z,6.4*s,2.0*s,2.1*s); put(box,0xd8b26e,x-2.2*s,y+2.6*s,z,1.8*s,2.2*s,1.9*s); put(box,0xd8b26e,x-2.2*s,y+3.9*s,z,1.4*s,1.2*s,1.5*s); put(box,0xc99658,x+2.9*s,y+0.6*s,z,1.3*s,0.9*s,1.8*s); put(box,0xc99658,x+2.9*s,y+0.6*s,z-0.8*s,1.3*s,0.9*s,0.5*s); put(box,0xc99658,x+2.9*s,y+0.6*s,z+0.8*s,1.3*s,0.9*s,0.5*s) }
+  function obelisk(x,y,z,h=7){ put(box,0xc79a68,x,y+h/2,z,0.55,h,0.55); put(cone,0xe6c36a,x,y+h+0.45,z,0.48,0.9,0.48,PI/4); put(box,0xb98a5a,x,y+0.25,z,1.2,0.5,1.2) }
+  function column(x,y,z,h=4){ put(cyl,0xe4cfad,x,y+h/2,z,0.32,h,0.32); put(cyl,0xead9bf,x,y+0.15,z,0.46,0.3,0.46); put(cyl,0xead9bf,x,y+h-0.15,z,0.46,0.3,0.46) }
+  function statue(x,y,z){ put(box,0xcfae83,x,y+0.7,z,0.8,1.4,0.8); put(box,0xd9bc93,x,y+1.8,z,0.55,1.0,0.55); put(sph,0xe2caa8,x,y+2.55,z,0.35,0.42,0.35) }
+  function ruinWall(x,y,z,w,h,d,ry=0){ put(box,0xcaa77a,x,y+h/2,z,w,h,d,ry); for(let i=0;i<6;i++) put(box,0xb89367,x+(rand()-.5)*w*0.8,y+rand()*h,z+(rand()-.5)*d*0.8,0.5+rand()*0.6,0.2+rand()*0.4,0.5+rand()*0.6,ry) }
+  function templeGate(x,y,z,glow=false){ put(box,0xd8bf93,x-3.2,y+2.8,z,1.2,5.6,2.2); put(box,0xd8bf93,x+3.2,y+2.8,z,1.2,5.6,2.2); put(box,0xd8bf93,x,y+5.8,z,8.2,1.2,2.4); put(box,0xc9ad82,x,y+0.3,z,9.5,0.6,3.2); if(glow){ const gm=new T.MeshBasicMaterial({color:0xffd36a,transparent:true,opacity:0.85}); const g=new T.Mesh(new T.PlaneGeometry(4.8,4.8),gm); g.position.set(x,y+2.6,z+0.2); root.add(g); mats.add(gm); geos.add(g.geometry); } }
+  function village(x,y,z,side=1){ for(let i=0;i<3;i++){ const ox=i*3.2; put(box,0xd7b98f,x+ox*side,y+0.8,z+i*1.2,2.4,1.6,2.2,side*0.1); put(box,0xb9875a,x+ox*side,y+1.7,z+i*1.2,2.6,0.25,2.4,side*0.1); } palm(x-2*side,y,z-1,4.2); palm(x+7*side,y,z+2,3.8) }
+
+  // Moving: birds
+  function makeBirds(){
+    const g=new T.Group(); root.add(g); const m=new T.MeshBasicMaterial({color:0x2b2b2b,side:T.DoubleSide});
+    const geo=new T.PlaneGeometry(0.8,0.18); mats.add(m); geos.add(geo);
+    for(let i=0;i<18;i++){ const b=new T.Mesh(geo,m); b.position.set((rand()-0.5)*40, 18+rand()*10, -rand()*700); b.userData={p:b.position.clone(), ph:rand()*6, sp:0.6+rand()*0.6, r:8+rand()*10}; g.add(b); movers.push({type:'bird',o:b}); }
   }
-  function pyramid(x, y, z, s, h, c = 0xd9b46a) {
-    for (let i = 0; i < 6; i++) {
-      const t = i / 6, w = s * (1 - t), yy = y + t * h + h / 12
-      shape(cube, c, x, yy, z, w, h / 6.2, w, PI / 4, 0, 0)
-    }
-    shape(cube, 0xe8c989, x, y + h * 0.92, z, s * 0.12, h * 0.18, s * 0.12, PI / 4)
-  }
-  function sphinx(x, y, z, s = 1) {
-    shape(cube, 0xd2a864, x, y + 1.2 * s, z, 6.5 * s, 2.2 * s, 2.2 * s)
-    shape(cube, 0xd8b26e, x - 2.2 * s, y + 2.8 * s, z, 2.0 * s, 2.6 * s, 2.0 * s)
-    shape(cube, 0xd8b26e, x - 2.2 * s, y + 4.2 * s, z, 1.4 * s, 1.4 * s, 1.6 * s)
-    shape(cube, 0xc99658, x + 2.8 * s, y + 0.7 * s, z, 1.4 * s, 1.0 * s, 2.0 * s)
+  makeBirds();
+
+  // Camels
+  function camel(x,y,z,dir=1){
+    const g=new T.Group(); g.position.set(x,y,z); g.scale.setScalar(1.0); g.rotation.y = dir>0?0:PI;
+    const m=new T.MeshStandardMaterial({color:0xc79a62,roughness:0.95}); const dk=new T.MeshStandardMaterial({color:0x8a623f,roughness:0.95}); mats.add(m); mats.add(dk);
+    const body=new T.Mesh(new T.BoxGeometry(2.2,0.9,0.8),m); body.position.y=1.3; g.add(body); geos.add(body.geometry);
+    const hump=new T.Mesh(new T.SphereGeometry(0.45,8,8),m); hump.position.set(0,1.85,0); g.add(hump); geos.add(hump.geometry);
+    const neck=new T.Mesh(new T.BoxGeometry(0.35,0.9,0.35),m); neck.position.set(0.9,1.95,0); neck.rotation.z=-0.5; g.add(neck); geos.add(neck.geometry);
+    const head=new T.Mesh(new T.BoxGeometry(0.55,0.28,0.32),m); head.position.set(1.35,2.35,0); g.add(head); geos.add(head.geometry);
+    const legs=[]; const pos=[[0.8,0.7,0.28],[0.8,0.7,-0.28],[-0.8,0.7,0.28],[-0.8,0.7,-0.28]];
+    for(const p of pos){ const leg=new T.Mesh(new T.BoxGeometry(0.18,1.0,0.18),dk); leg.position.set(p[0],p[1],p[2]); g.add(leg); geos.add(leg.geometry); legs.push(leg); }
+    root.add(g); movers.push({type:'camel',o:g,legs,ph:rand()*Math.PI*2,dir,baseX:x,baseZ:z});
   }
 
-  // big distant pyramids (hero landmark at end)
-  group = new T.Group(); root.add(group); batches = new Map()
-  pyramid(path(700) - 18, -1.2, -735, 44, 28, 0xd2aa63)
-  pyramid(path(700) + 10, -1.2, -760, 32, 21, 0xcfa45d)
-  pyramid(path(700) + 34, -1.2, -748, 20, 13, 0xdab46f)
-  sphinx(path(700) - 38, -1.2, -708, 1.2)
-  flush()
+  // Boats on Nile
+  function boat(x,y,z){
+    const g=new T.Group(); g.position.set(x,y,z);
+    const wood=new T.MeshStandardMaterial({color:0x8a5a34,roughness:0.9}); const sail=new T.MeshStandardMaterial({color:0xf6ecd8,roughness:0.8,side:T.DoubleSide}); mats.add(wood); mats.add(sail);
+    const hull=new T.Mesh(new T.BoxGeometry(3.2,0.35,1.1),wood); hull.position.y=0.1; g.add(hull); geos.add(hull.geometry);
+    const mast=new T.Mesh(new T.CylinderGeometry(0.06,0.06,2.8,6),wood); mast.position.set(0,1.45,0); g.add(mast); geos.add(mast.geometry);
+    const s=new T.Mesh(new T.PlaneGeometry(2.0,2.0),sail); s.position.set(0.8,1.7,0); s.rotation.y=PI/2; g.add(s); geos.add(s.geometry);
+    root.add(g); movers.push({type:'boat',o:g,baseZ:z,baseX:x,ph:rand()*6});
+  }
+  boat(54,-0.85,-280); boat(60,-0.85,-350); boat(50,-0.85,-420);
+  boat(-56,-0.85,-510); boat(-62,-0.85,-590);
 
-  // Reference-inspired landmark billboard (from provided Pinterest reference)
+  // Distant reference billboard (kept subtle, as extra art panel)
   if (refTex) {
-    const refMat = new T.MeshBasicMaterial({ map: refTex, transparent: true, toneMapped: false })
-    materials.add(refMat)
-    const refPlane = new T.PlaneGeometry(1, 1)
-    geos.add(refPlane)
-    const ref = new T.Mesh(refPlane, refMat)
-    ref.position.set(path(680), 16, -718)
-    ref.scale.set(52, 34, 1)
-    root.add(ref)
-    const ref2 = new T.Mesh(refPlane, refMat)
-    ref2.position.set(path(360) + 34, 12, -365)
-    ref2.scale.set(34, 22, 1)
-    ref2.rotation.y = -0.35
-    root.add(ref2)
+    const refMat = new T.MeshBasicMaterial({ map: refTex, transparent: true, opacity: 0.95, toneMapped: false })
+    mats.add(refMat)
+    const refPlane = new T.PlaneGeometry(1, 1); geos.add(refPlane)
+    const ref = new T.Mesh(refPlane, refMat); ref.position.set(path(700)+26, 12, -735); ref.scale.set(28, 18, 1); ref.rotation.y = -0.18; root.add(ref)
   }
 
-  for (let j = 0; j < 18; j++) {
+  // Main path and environment chunks
+  for(let j=0;j<18;j++){
     group = new T.Group(); root.add(group); chunks.push(group); batches = new Map()
-    let d0 = 40 * j
-    for (let p of platforms.slice(2 * j, 2 * j + 2)) {
-      let z = -(p.end + p.start) / 2, l = p.end - p.start, x = p.x
-      shape(cube, 0xc9985f, x, -0.87, z, 10.2, 1.55, l)
-      shape(cube, 0xe8c98f, x, -0.105, z, 10.2, 0.21, l)
-      for (let sgn of [-1, 1]) {
-        for (let i = 0; i < 12; i++) {
-          let zz = z + l * ((i + .5) / 12 - .5), xx = x + sgn * 4.92
-          shape(cube, [0xe2be7a, 0xf4d89f, 0xd19a5f, 0xf0cb86][i % 4], xx, .03, zz, .35, .15, l / 12)
-          shape(stone, rocks[i % 4], xx + sgn * .44, -0.84, zz, .53 + rand(), .62 + rand() * .48, 1.28, rand())
-          if (i % 3 === 0) for (let k = 0; k < 8; k++) shape(leaf, greens[k % 4], xx - sgn * .51, 0, zz, .54, .69, .62, k * 2.4, .36)
+    const d0 = 40*j
+    // path platforms
+    for(let p of platforms.slice(2*j, 2*j+2)){
+      const z = -(p.end+p.start)/2, l=p.end-p.start, x=p.x
+      // sandstone road base
+      put(box,0xcaa06a,x,-0.86,z,10.4,1.52,l)
+      // top paving
+      put(box,0xe2c28d,x,-0.1,z,10.2,0.2,l)
+      // edge stones
+      for(let sgn of [-1,1]){ put(box,0xb98a5f,x+sgn*5.0,-0.05,z,0.35,0.28,l); put(box,0xf0d8aa,x+sgn*4.75,0.02,z,0.12,0.04,l) }
+      // paving blocks & cracks
+      for(let i=0;i<28;i++){
+        const zz=z+(rand()-0.5)*l*0.92, xx=x+(rand()-0.5)*8.6
+        put(box, i%2?0xdab985:0xe8cca0, xx, 0.012, zz, 0.8+rand()*1.2, 0.01, 0.6+rand()*0.9, rand()*0.2)
+      }
+      for(let i=0;i<10;i++){
+        const zz=z+(rand()-0.5)*l, xx=x+(rand()-0.5)*8
+        put(box,0xb8946a,xx,0.016,zz,0.15+rand()*0.3,0.008,1.2+rand()*2.2,rand()*0.8)
+      }
+      // side rails / markers
+      for(let sgn of [-1,1]) for(let i=0;i<4;i++){ const zz=z-l/2 + (i+0.5)*(l/4); put(box,0xd7bd90,x+sgn*4.9,0.35,zz,0.25,0.7,0.25); }
+    }
+
+    // section-specific environment
+    for(let sgn of [-1,1]){
+      const near = j<5 ? 1 : j<9 ? 0 : j<14 ? -1 : 0
+      const sideX = sgn*(sgn===near?20:44)
+      const z = -d0-24
+      // dunes
+      for(let i=0;i<12;i++) put(dode, 0xd8b57a + (i%3)*0x020202, sideX+sgn*rand()*10, -1.2, z+rand()*40-20, 4+rand()*3.5, 1.1+rand()*2.6, 5.5+rand()*3.5, rand()*0.5)
+
+      if (j < 5) {
+        // 0-180m: village, palms, distant pyramids
+        if (sgn===near) {
+          village(sideX, -0.1, z, sgn)
+          for(let i=0;i<4;i++) palm(sideX - sgn*(2+i*2.5), -0.1, z-10+i*7, 4.2+rand()*1.5)
+          if (j%2===0) ruinWall(sideX+sgn*6, -0.1, z+5, 5, 1.6, 1.2, sgn*0.2)
+        } else {
+          for(let i=0;i<5;i++) palm(sideX - sgn*i*3, -0.1, z-12+i*8, 4.5+rand()*2)
         }
-        if ((j < 4 || j > 8) && rand() > 0.35) palm(x + sgn * 4.27, 0, z + rand() * 4, 4 + rand() * 2)
-        for (let i = 0; i < 2; i++) shape(cube, 0xf6e2b8, x + sgn * 4.55, .012, z + (i ? 1 : -1) * (l / 2 - .2), .38, .02, .38, 0, PI / 4)
-      }
-      for (let i = 0; i < 70; i++) shape(cube, i % 2 ? 0xe6c686 : 0xf2d79a, x + rand() * 9, .007, z + (rand() - .5) * l, .06 + rand() * .22, .006, .045, rand() * 3)
-      for (let i of [-1, 1]) {
-        shape(cube, 0xf6e7c8, x, .012, z + i * (l / 2 - .22), 9, .014, .16)
-        shape(cube, 0xb97a45, x, .012, z + i * (l / 2 - .075), 9.65, .012, .14)
-      }
-    }
-    // scenery around path
-    for (let sgn of [-1, 1]) {
-      const near = j < 5 ? 1 : j < 9 ? 0 : j < 14 ? -1 : 0
-      let x = sgn * (sgn === near ? 18 : 40), z = -d0 - 24
-      for (let i = 0; i < 14; i++) shape(stone, rocks[i % 4], x + sgn * rand() * 6, -1, z + rand() * 40 - 20, 4 + rand() * 3, 1 + rand() * 3, 5, rand())
-      if (sgn === near) {
-        if (j % 3 === 0) pyramid(x + sgn * 6, -1.2, z, 10 + rand() * 5, 7 + rand() * 4, 0xd6ad67)
-        if (j % 4 === 1) sphinx(x + sgn * 4, -1.2, z + 6, 0.7)
-        for (let i = 0; i < 4; i++) palm(x - sgn * 3, .13, z + i * 6 - 12, 5 + rand() * 3)
+        if (j===1 && sgn===-1) pyramid(sideX-25, -1.4, z-30, 18, 11, 0xd9b06a)
+        if (j===3 && sgn===1) pyramid(sideX+20, -1.4, z-20, 16, 10, 0xd6ad67)
+        if (j%2===0 && sgn===near) camel(sideX - sgn*4, -0.1, z, sgn)
+      } else if (j < 9) {
+        // 180-360m: between massive pyramids and ruins
+        if (j===5 && sgn===-1) pyramid(sideX-10, -1.4, z-10, 34, 22, 0xd2a95f)
+        if (j===6 && sgn===1) pyramid(sideX+10, -1.4, z-5, 30, 19, 0xdab46f)
+        if (j===7 && sgn===-1) pyramid(sideX-18, -1.4, z+5, 24, 15, 0xcfa45d)
+        if (sgn===near) {
+          ruinWall(sideX, -0.1, z, 7, 2.2, 1.4, sgn*0.3)
+          obelisk(sideX+sgn*4, -0.1, z+8, 7)
+          for(let i=0;i<3;i++) palm(sideX-sgn*i*2.5, -0.1, z-8+i*7, 4.6+rand()*1.8)
+        } else {
+          for(let i=0;i<2;i++) ruinWall(sideX+sgn*i*6, -0.1, z+i*10-8, 5, 1.4+rand()*1.2, 1.2, rand()*0.4)
+        }
+        if (j%2===1 && sgn===near) camel(sideX - sgn*5, -0.1, z+6, -sgn)
+      } else if (j < 14) {
+        // 360-540m: sphinx, obelisks, statues
+        if (j===10 && sgn===-1) sphinx(sideX-2, -0.1, z, 1.4)
+        if (sgn===near) {
+          obelisk(sideX+sgn*2, -0.1, z-6, 8)
+          statue(sideX+sgn*5, -0.1, z+6)
+          column(sideX-sgn*3, -0.1, z-2, 4.2)
+          column(sideX-sgn*5.5, -0.1, z-2, 4.2)
+          column(sideX-sgn*8, -0.1, z-2, 4.2)
+          put(box,0xdcc9a3, sideX-sgn*5.5, 4.25, z-2, 6.2, 0.35, 1.4) // lintel
+          for(let i=0;i<3;i++) palm(sideX-sgn*(8+i*2.2), -0.1, z+10-i*6, 4.8+rand()*1.4)
+        } else {
+          if (j%2===0) pyramid(sideX+sgn*12, -1.4, z-10, 18, 12, 0xd6ad67)
+          ruinWall(sideX, -0.1, z, 6, 1.8, 1.2, sgn*0.2)
+        }
+        if (j===12 && sgn===1) camel(sideX-sgn*5,-0.1,z+2, sgn)
       } else {
-        shape(stone, 0xd3a86a, x + sgn * 10, -1, z, 16, 7 + rand() * 7, 28)
-        if (j % 2 === 0) pyramid(x + sgn * 14, -1.2, z + 5, 16 + rand() * 8, 10 + rand() * 6, 0xcca15d)
-        for (let i = 0; i < 3; i++) palm(x - sgn * 3, .13, z + i * 8 - 12, 5 + rand() * 3)
+        // 540-720m: monumental temple / golden finish
+        if (sgn===near) {
+          column(sideX-sgn*2, -0.1, z-8, 4.8)
+          column(sideX-sgn*4.5, -0.1, z-8, 4.8)
+          column(sideX-sgn*7, -0.1, z-8, 4.8)
+          column(sideX-sgn*9.5, -0.1, z-8, 4.8)
+          put(box,0xdcc9a3, sideX-sgn*5.8, 4.8, z-8, 9.0, 0.4, 1.6)
+          statue(sideX+sgn*5, -0.1, z+4)
+          obelisk(sideX+sgn*3, -0.1, z-12, 8.5)
+          if (j===16) templeGate(sideX+sgn*10, -0.1, z+10, false)
+        } else {
+          for(let i=0;i<3;i++) palm(sideX-sgn*i*3, -0.1, z-8+i*8, 4.8+rand()*1.5)
+          ruinWall(sideX, -0.1, z+5, 7, 2.4, 1.6, sgn*0.15)
+        }
+        if (j===15 && sgn===-1) pyramid(sideX-20, -1.4, z-20, 26, 17, 0xd0a55e)
       }
     }
+
     flush()
   }
 
-  function update(distance, time) {
-    for (let o of moving) { o.group.position.y = .072 * sin(time * 1.8 + o.d); o.group.position.x = 2 * sin(time * .21 + o.d) }
-    clock.value = time; sky.position.z = -distance
-    for (let j = 0; j < chunks.length; j++) chunks[j].visible = j * 40 < distance + 150 && j * 40 > distance - 65
+  // Finish temple with glowing golden entrance
+  group = new T.Group(); root.add(group); batches = new Map()
+  templeGate(path(718), 0, -726, true)
+  pyramid(path(718)-22, -1.4, -760, 42, 28, 0xd2aa63)
+  pyramid(path(718)+18, -1.4, -785, 30, 20, 0xcfa45d)
+  pyramid(path(718)+40, -1.4, -752, 18, 12, 0xdab46f)
+  for(let i=-3;i<=3;i++) { column(path(718)+i*2.2, 0, -706, 5.2) }
+  put(box,0xdcc9a3, path(718), 5.2, -706, 16, 0.5, 1.8)
+  flush()
+
+  function update(distance, time){
+    sky.position.z = -distance
+    for(const m of movers){
+      if(m.type==='bird'){ const d=m.o.userData; const t=time*d.sp + d.ph; m.o.position.x = d.p.x + cos(t)*d.r; m.o.position.z = d.p.z + sin(t*0.7)*d.r*0.4; m.o.position.y = d.p.y + sin(t*1.5)*0.8; m.o.rotation.y = -t*0.7; m.o.rotation.z = sin(t*6)*0.25; }
+      else if(m.type==='camel'){ const t=time*1.2 + m.ph; m.o.position.x = m.baseX + sin(t*0.25)*1.2; m.o.position.z = m.baseZ + ((time*6)%40 - 20); m.o.position.y = -0.1 + abs(sin(t))*0.03; m.legs.forEach((leg,i)=>{ leg.rotation.x = sin(t*2 + i*1.57)*0.35; }); }
+      else if(m.type==='boat'){ const t=time*0.4 + m.ph; m.o.position.z = m.baseZ + sin(t)*8; m.o.position.x = m.baseX + sin(t*0.7)*1.2; m.o.rotation.z = sin(t*1.2)*0.03; m.o.rotation.x = sin(t*0.8)*0.02; }
+    }
+    // dust/haze handled by fog; no heavy particles
+    for(let j=0;j<chunks.length;j++) chunks[j].visible = j*40 < distance+160 && j*40 > distance-70
   }
-  update(0, 0)
-  return { root, update, dispose() { root.removeFromParent(); root.traverse(o => { if (o.isInstancedMesh) o.dispose() }); for (let m of materials) m.dispose(); for (let g of geos) g.dispose(); if (refTex) refTex.dispose(); [scene.background, scene.fog] = old } }
+  update(0,0)
+  return { root, update, dispose(){ root.removeFromParent(); root.traverse(o=>{ if(o.isInstancedMesh) o.dispose(); }); for(const m of mats) m.dispose?.(); for(const g of geos) g.dispose?.(); for(const t of texes) t.dispose?.(); [scene.background,scene.fog]=old } }
 }
 
 const key = 'runningClouds.chapter3.cairo'
 let sessionOpen = false
-export function onCairoVictory() { sessionOpen = true; try { localStorage.setItem(key, '1') } catch {} }
-export function isCairoUnlocked() { try { return sessionOpen || localStorage.getItem(key) === '1' } catch { return sessionOpen } }
-export function newCairoRun() {
+export function onCairoVictory(){ sessionOpen = true; try { localStorage.setItem(key,'1') } catch {} }
+export function isCairoUnlocked(){ try { return sessionOpen || localStorage.getItem(key)==='1' } catch { return sessionOpen } }
+export function newCairoRun(){
   const collected = new Set()
   return {
-    collect(id) { if (!Number.isInteger(id) || id < 0 || id >= motes.length || collected.has(id)) return false; collected.add(id); return true },
-    get score() { return collected.size },
-    has(id) { return collected.has(id) },
-    finished(x, d) { return d >= length && floorAt(x, d) !== null }
+    collect(id){ if(!Number.isInteger(id)||id<0||id>=motes.length||collected.has(id)) return false; collected.add(id); return true },
+    get score(){ return collected.size },
+    has(id){ return collected.has(id) },
+    finished(x,d){ return d >= length && floorAt(x,d) !== null }
   }
 }
