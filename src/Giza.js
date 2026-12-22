@@ -28,8 +28,6 @@ export async function createCairo(scene, url = './cairo/') {
   scene.fog = new T.FogExp2(0xf3d7a8, 0.0068)
 
   const loader = new T.TextureLoader()
-  const loadTex = async (name) => { try { const t = await loader.loadAsync(url + name); t.colorSpace = T.SRGBColorSpace; texes.push(t); return t } catch { return null } }
-  const refTex = await loadTex('reference.jpg')
 
   // Warm sunlight
   const sun = new T.DirectionalLight(0xffe2b0, 1.15); sun.position.set(-40, 70, 20); root.add(sun)
@@ -133,14 +131,6 @@ export async function createCairo(scene, url = './cairo/') {
   }
   boat(54,-0.85,-280); boat(60,-0.85,-350); boat(50,-0.85,-420);
   boat(-56,-0.85,-510); boat(-62,-0.85,-590);
-
-  // Distant reference billboard (kept subtle, as extra art panel)
-  if (refTex) {
-    const refMat = new T.MeshBasicMaterial({ map: refTex, transparent: true, opacity: 0.95, toneMapped: false })
-    mats.add(refMat)
-    const refPlane = new T.PlaneGeometry(1, 1); geos.add(refPlane)
-    const ref = new T.Mesh(refPlane, refMat); ref.position.set(path(700)+26, 12, -735); ref.scale.set(28, 18, 1); ref.rotation.y = -0.18; root.add(ref)
-  }
 
   // Monster sprites (from giza-monsters assets)
   const loadFrames = async (folder, prefix, count = 16) => {

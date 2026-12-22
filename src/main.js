@@ -1612,7 +1612,7 @@ let chapterSwitchToken = 0;
     player.pos.set(p.x, p.y, p.z);
     player.vel.set(0, 0, 0);
     player.grounded = true;
-    player.island = world.islands[p.islandIndex];
+    player.island = chapter === 'skyway' ? world.islands[p.islandIndex] : null;
     player.heading = 0;
     player.headingTarget = 0;
     player.speed = 0;
@@ -1747,16 +1747,15 @@ let chapterSwitchToken = 0;
     hero.group.position.copy(player.pos);
 
     // ——— Checkpoint ———
-    // --- Checkpoint ---
     if (player.grounded && player.island && player.island.index > checkpoint.islandIndex) {
-      if (chapter === 'aswan') {
-        const p = Aswan.platforms[player.island.index];
-        if (p) {
-          checkpoint.islandIndex = player.island.index;
-          checkpoint.x = p.x;
-          checkpoint.z = -((p.start + p.end) / 2);
-          checkpoint.y = p.height;
-        }
+      if (chapter === 'aswan' || chapter === 'cairo') {
+        // Flat rectangular platforms: islandSurfaceY() is for Skyway's round islands
+        // and would produce NaN for Giza/Aswan, freezing the game on respawn.
+        const isl = player.island;
+        checkpoint.islandIndex = isl.index;
+        checkpoint.x = isl.cx;
+        checkpoint.z = isl.cz;
+        checkpoint.y = Number.isFinite(isl.surfaceY) ? isl.surfaceY : player.pos.y;
       } else {
         const isl = player.island;
         const cpRho = 0.64;
@@ -2040,7 +2039,7 @@ let chapterSwitchToken = 0;
     }
 
     if (selectedHero === 'bakkar') {
-      for (const m of [200, 500, 700]) {
+      for (const m of [200, 500, 650]) {
         if (!bakkarCallMilestones[m] && maxDistance >= m) {
           bakkarCallMilestones[m] = true;
           audio.playSfx(BAKKAR_CALL_RASHIDA_SRC, { volume: 0.22 });
