@@ -41,6 +41,7 @@ const MAP_AMBIENCE_VOLUME = 0.18;
 const BOBO_LAUGH_SRC = '/audio/bobo-laugh.mp3';
 const SOFI_LAUGH_SRC = '/audio/sofi-laugh.mp3';
 const SOFI_HIT_SRC = '/audio/sofi-hit.mp3';
+const RASHIDA_GOAT_SRC = '/audio/rashida-goat.mp3';
 const FALL_LOSE_SRC = '/audio/fall-lose.mp3';
 const RUN_LOOP_SRC = '/audio/run-gravel.mp3';
 
@@ -360,6 +361,7 @@ function boot() {
   let gateWarned = false;
   let midLaughPlayed = false;
   let sofiLaugh400Played = false;
+  let rashidaBleatCooldown = 0;
   let jumpBuffer = 0;
   let coyote = 0;
   let touchJumpHeld = false;
@@ -524,6 +526,21 @@ function boot() {
     const k = bestKeysFor(ch);
     return { d: parseInt(storageGet(k.d, '0'), 10) || 0, m: parseInt(storageGet(k.m, '0'), 10) || 0 };
   }
+  function updateRashida(dt) {
+    if (selectedHero !== 'bakkar') return;
+    rashida.update(dt, player, camera, elapsed);
+    rashidaBleatCooldown = Math.max(0, rashidaBleatCooldown - dt);
+    const dx = rashida.mesh.position.x - player.pos.x;
+    const dz = rashida.mesh.position.z - player.pos.z;
+    const dist = Math.hypot(dx, dz);
+    const playerSpeed = Math.hypot(player.vel.x, player.vel.z);
+    // occasional bleat when Bakkar is far/racing ahead
+    if (rashidaBleatCooldown <= 0 && playerSpeed > 1.2 && dist > 3.2) {
+      audio.playSfx(RASHIDA_GOAT_SRC, { volume: 0.28 });
+      rashidaBleatCooldown = 7 + Math.random() * 6;
+    }
+  }
+
   function updateHearts() {
     if (!ui.heartsRow) return;
     const hearts = ui.heartsRow.querySelectorAll('.heart');
@@ -664,6 +681,7 @@ function boot() {
     gateWarned = false;
     midLaughPlayed = false;
     sofiLaugh400Played = false;
+    rashidaBleatCooldown = 0;
     touchJumpHeld = false;
     joystick.x = joystick.y = 0;
     joystick.pointerId = null;
@@ -1974,7 +1992,7 @@ function boot() {
       if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(Math.max(0, -player.pos.z), elapsed, dt, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
       else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed); }
       else { world.update(dt, elapsed, player.pos); }
-      if (selectedHero === 'bakkar') rashida.update(dt, player, camera, elapsed);
+      updateRashida(dt);
       updateHud();
     } else if (state === 'title') {
       hero.group.position.copy(player.pos);
@@ -1991,7 +2009,7 @@ function boot() {
       if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(0, elapsed, 0, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
       else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(0, elapsed); }
       else { world.update(dt, elapsed, player.pos); }
-      if (selectedHero === 'bakkar') rashida.update(dt, player, camera, elapsed);
+      updateRashida(dt);
     } else if (state === 'paused') {
       // Keep current pose; just billboard to camera.
       const pauseYawDiff = Math.atan2(Math.sin(cam.yaw - player.heading), Math.cos(cam.yaw - player.heading));
@@ -2011,7 +2029,7 @@ function boot() {
       if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(Math.max(0, -player.pos.z), elapsed); } else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed); }
       else { world.update(dt, elapsed, player.pos); }
       computeFollowCamera(dt, false, true);
-      if (selectedHero === 'bakkar') rashida.update(dt, player, camera, elapsed);
+      updateRashida(dt);
       if (winRevealTimer > 0) {
         winRevealTimer -= dt;
         if (winRevealTimer <= 0) showWinScreen();
