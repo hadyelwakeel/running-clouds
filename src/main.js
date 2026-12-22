@@ -23,6 +23,7 @@ const STORAGE_BEST = 'rc_best_distance_v1';
 const STORAGE_BEST_MOTES = 'rc_best_motes_v1';
 const STORAGE_HERO = 'rc_hero_v1';
 const STORAGE_TOUCH_CONTROLS = 'rc_touch_controls_v1';
+const STORAGE_DIFFICULTY = 'rc_difficulty_v1';
 const STORAGE_CHAPTER = 'rc_chapter_v1';
 const STORAGE_ASWAN_BEST = 'rc_aswan_best_distance_v1';
 const STORAGE_ASWAN_BEST_MOTES = 'rc_aswan_best_motes_v1';
@@ -279,6 +280,10 @@ let chapterSwitchToken = 0;
   const heroDefs = getHeroDefs();
   const storedHero = storageGet(STORAGE_HERO, 'girl');
   let selectedHero = heroDefs[storedHero] ? storedHero : 'girl';
+  let difficulty = storageGet(STORAGE_DIFFICULTY, 'medium');
+  if (!['beginner', 'medium', 'hard'].includes(difficulty)) difficulty = 'medium';
+  function maxHpForDifficulty(d = difficulty) { return d === 'beginner' ? 5 : d === 'hard' ? 2 : 3; }
+  function hitInvulnForDifficulty(d = difficulty) { return d === 'beginner' ? 2.1 : d === 'hard' ? 1.4 : 1.7; }
   const hero = createHero(selectedHero);
   scene.add(hero.group);
   const rashida = createRashida(scene, import.meta.env.BASE_URL + 'assets/');
@@ -342,6 +347,9 @@ let chapterSwitchToken = 0;
     musicVolume: musicVolume,
     ambienceVolume: ambienceVolume,
     settingsTouchControlsBtn: settingsTouchControlsBtn,
+    difficultyOptions: document.getElementById('difficultyOptions'),
+    difficultyButtons: Array.from(document.querySelectorAll('.difficulty-btn[data-difficulty]')),
+    rotateBtn: document.getElementById('rotateBtn'),
   };
 
   // ————————————————————————————— State —————————————————————————————
@@ -383,8 +391,8 @@ let chapterSwitchToken = 0;
     island: null,
     speed: 0,
     landImpact: 0,
-    hp: 3,
-    maxHp: 3,
+    hp: maxHpForDifficulty(),
+    maxHp: maxHpForDifficulty(),
   };
 
   const checkpoint = { islandIndex: 0, x: 0, y: 0, z: START_Z };
@@ -672,6 +680,7 @@ let chapterSwitchToken = 0;
     streak = 0;
     streakTimer = 0;
     runTime = 0;
+    player.maxHp = maxHpForDifficulty();
     player.hp = player.maxHp;
     updateHearts();
     invulnerable = 1.0;
@@ -1349,6 +1358,14 @@ let chapterSwitchToken = 0;
     }
     if (ui.musicVolume) ui.musicVolume.value = String(Math.round(MAP_MUSIC_VOLUME * 100));
     if (ui.ambienceVolume) ui.ambienceVolume.value = String(Math.round(MAP_AMBIENCE_VOLUME * 100));
+    if (ui.difficultyButtons && ui.difficultyButtons.length) {
+      ui.difficultyButtons.forEach((btn) => {
+        const d = btn.dataset.difficulty;
+        const sel = d === difficulty;
+        btn.classList.toggle('selected', sel);
+        btn.setAttribute('aria-pressed', sel ? 'true' : 'false');
+      });
+    }
     applyTouchControlsSetting();
   }
 
@@ -1427,6 +1444,29 @@ let chapterSwitchToken = 0;
     goTitle();
   });
 
+  async function requestLandscapeView() {
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {}
+    try {
+      if (screen.orientation && screen.orientation.lock) {
+        await screen.orientation.lock('landscape');
+        showToast('Landscape mode enabled.', 'gold', 1600);
+        return;
+      }
+    } catch {}
+    showToast('If rotation does not lock automatically, turn your phone to landscape.', 'gold', 2600);
+  }
+  if (ui.rotateBtn) {
+    ui.rotateBtn.addEventListener('click', async (e) => {
+      e.currentTarget.blur();
+      audio.click();
+      await requestLandscapeView();
+    });
+  }
+
   ui.settingsMuteBtn.addEventListener('click', (e) => {
     e.currentTarget.blur();
     const muted = audio.toggleMuted();
@@ -1460,6 +1500,24 @@ let chapterSwitchToken = 0;
     applyTouchControlsSetting();
     audio.click();
   });
+
+  if (ui.difficultyButtons && ui.difficultyButtons.length) {
+    ui.difficultyButtons.forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        const next = btn.dataset.difficulty;
+        if (!['beginner', 'medium', 'hard'].includes(next)) return;
+        difficulty = next;
+        storageSet(STORAGE_DIFFICULTY, difficulty);
+        syncSettingsUi();
+        audio.click();
+        // apply immediately for next run / current run health cap
+        player.maxHp = maxHpForDifficulty();
+        if (state !== 'playing') { player.hp = player.maxHp; updateHearts(); }
+        else { player.hp = Math.min(player.hp, player.maxHp); updateHearts(); }
+      });
+    });
+  }
 
   // ————————————————————————————— Simulation —————————————————————————————
   function readInput() {
@@ -1712,7 +1770,7 @@ let chapterSwitchToken = 0;
             player.island = null;
             coyote = 0;
             jumpBuffer = 0;
-            invulnerable = 1.7;
+            invulnerable = hitInvulnForDifficulty();
             shake = 0.36;
             streak = 0;
             streakTimer = 0;
@@ -1747,7 +1805,7 @@ let chapterSwitchToken = 0;
             player.island = null;
             coyote = 0;
             jumpBuffer = 0;
-            invulnerable = 1.7;
+            invulnerable = hitInvulnForDifficulty();
             shake = 0.36;
             streak = 0;
             streakTimer = 0;
@@ -1776,7 +1834,7 @@ let chapterSwitchToken = 0;
               b.life = 0; b.mesh.position.y = -999;
               let nx = pcx - b.mesh.position.x; let nz = pcz - b.mesh.position.z; const len = Math.hypot(nx,nz)||1; nx/=len; nz/=len;
               player.vel.x = nx * 6.5 + player.vel.x * 0.15; player.vel.z = nz * 6.5 + player.vel.z * 0.15; player.vel.y = 5.5;
-              player.grounded = false; player.island = null; coyote = 0; jumpBuffer = 0; invulnerable = 1.5; shake = 0.3; streak = 0; streakTimer = 0;
+              player.grounded = false; player.island = null; coyote = 0; jumpBuffer = 0; invulnerable = Math.max(1.2, hitInvulnForDifficulty() - 0.2); shake = 0.3; streak = 0; streakTimer = 0;
               player.hp = Math.max(0, player.hp - 1); updateHearts();
               world.burst(center, '#ffe27a', '#ffbf4a', 16, 3.2);
               flashScreen('radial-gradient(circle at 50% 55%, rgba(255,225,120,0.55), rgba(140,90,20,0.2))', 0.45, 360);
@@ -1813,7 +1871,7 @@ let chapterSwitchToken = 0;
             player.island = null;
             coyote = 0;
             jumpBuffer = 0;
-            invulnerable = 1.7;
+            invulnerable = hitInvulnForDifficulty();
             shake = 0.34;
             streak = 0;
             streakTimer = 0;

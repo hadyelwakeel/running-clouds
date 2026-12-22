@@ -140,110 +140,118 @@
 
     <!-- Start screen -->
     <section id="screenStart" class="screen screen-start">
-      <div class="start-content">
-        <div class="eyebrow"><span class="eyebrow-line"></span> Chapter I — The Skyway</div>
-        <h1>Running<br /><em>Clouds</em></h1>
-        <p class="lede">
-          A quiet sprint above the sea of clouds. Gather lost sun motes, leap between drifting islands, and reach the
-          golden gate at the edge of evening.
-        </p>
-
-        <div class="hero-select" aria-label="Choose your runner">
-          <div class="hero-select-label">
-            <span class="hero-select-line"></span>
-            <span>Choose your runner</span>
-            <span class="hero-select-line"></span>
-          </div>
-          <div class="hero-cards">
-            <button class="hero-card selected" type="button" data-hero="girl" aria-pressed="true" aria-label="Select Sofi">
-              <span class="hero-card-glow"></span>
-              <span class="hero-card-art">
-                <img class="hero-card-img" src="/actors/girl-run.png" alt="" loading="eager" draggable="false" />
-              </span>
-              <span class="hero-card-meta">
-                <span class="hero-card-name">Sofi</span>
-                <span class="hero-card-tag">Koala on board · sky runner</span>
-              </span>
-              <span class="hero-card-check" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>
-              </span>
-            </button>
-            <button class="hero-card" type="button" data-hero="bobo" aria-pressed="false" aria-label="Select Bobo">
-              <span class="hero-card-glow"></span>
-              <span class="hero-card-art">
-                <img class="hero-card-img" src="/actors/bobo-run.png" alt="" loading="eager" draggable="false" />
-              </span>
-              <span class="hero-card-meta">
-                <span class="hero-card-name">Bobo</span>
-                <span class="hero-card-tag">Donut powered · cloud cruiser</span>
-              </span>
-              <span class="hero-card-check" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>
-              </span>
-            </button>
-            <button class="hero-card" type="button" data-hero="bakkar" aria-pressed="false" aria-label="Select Bakkar">
-              <span class="hero-card-glow"></span>
-              <span class="hero-card-art">
-                <img class="hero-card-img" src="/actors/bakkar-turn.png" alt="" loading="eager" draggable="false" />
-              </span>
-              <span class="hero-card-meta">
-                <span class="hero-card-name">Bakkar</span>
-                <span class="hero-card-tag">Green cap · desert dash</span>
-              </span>
-              <span class="hero-card-check" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>
-              </span>
-            </button>
+      <div class="start-content menu-shell">
+        <div class="menu-hero">
+          <div class="eyebrow"><span class="eyebrow-line"></span> Running Clouds</div>
+          <h1>Running<br /><em>Clouds</em></h1>
+          <p class="lede">Pick your runner, choose a chapter, and race through the sky.</p>
+          <div class="menu-stats">
+            <div class="menu-stat"><span>Best</span><strong id="bestStart">No runs yet</strong></div>
+            <div class="menu-stat"><span>Goal</span><strong id="startMotes"><b>0</b> sun motes</strong></div>
           </div>
         </div>
 
-        <div class="chapter-select" aria-label="Choose chapter">
-          <div class="hero-select-label">
-            <span class="hero-select-line"></span>
-            <span>Choose chapter</span>
-            <span class="hero-select-line"></span>
+        <div class="menu-grid">
+          <div class="menu-panel hero-select" aria-label="Choose your runner">
+            <div class="hero-select-label">
+              <span class="hero-select-line"></span>
+              <span>Choose your runner</span>
+              <span class="hero-select-line"></span>
+            </div>
+            <div class="hero-cards">
+              <button class="hero-card selected" type="button" data-hero="girl" aria-pressed="true" aria-label="Select Sofi">
+                <span class="hero-card-glow"></span>
+                <span class="hero-card-art">
+                  <img class="hero-card-img" src="/actors/girl-run.png" alt="" loading="eager" draggable="false" />
+                </span>
+                <span class="hero-card-meta">
+                  <span class="hero-card-name">Sofi</span>
+                  <span class="hero-card-tag">Sky runner</span>
+                </span>
+                <span class="hero-card-check" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>
+                </span>
+              </button>
+              <button class="hero-card" type="button" data-hero="bobo" aria-pressed="false" aria-label="Select Bobo">
+                <span class="hero-card-glow"></span>
+                <span class="hero-card-art">
+                  <img class="hero-card-img" src="/actors/bobo-run.png" alt="" loading="eager" draggable="false" />
+                </span>
+                <span class="hero-card-meta">
+                  <span class="hero-card-name">Bobo</span>
+                  <span class="hero-card-tag">Cloud cruiser</span>
+                </span>
+                <span class="hero-card-check" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>
+                </span>
+              </button>
+              <button class="hero-card" type="button" data-hero="bakkar" aria-pressed="false" aria-label="Select Bakkar">
+                <span class="hero-card-glow"></span>
+                <span class="hero-card-art">
+                  <img class="hero-card-img" src="/actors/bakkar-turn.png" alt="" loading="eager" draggable="false" />
+                </span>
+                <span class="hero-card-meta">
+                  <span class="hero-card-name">Bakkar</span>
+                  <span class="hero-card-tag">Desert dash</span>
+                </span>
+                <span class="hero-card-check" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>
+                </span>
+              </button>
+            </div>
           </div>
-          <div class="chapter-cards">
-            <button class="chapter-card selected" type="button" data-chapter="skyway" aria-pressed="true">
-              <span class="chapter-card-art chapter-skyway"></span>
-              <span class="chapter-card-meta">
-                <span class="chapter-card-kicker">Chapter I</span>
-                <span class="chapter-card-name">The Skyway</span>
-                <span class="chapter-card-tag">Golden clouds · 720 m</span>
-              </span>
-              <span class="chapter-card-state" id="skywayState">Unlocked</span>
-            </button>
-            <button class="chapter-card locked" type="button" data-chapter="aswan" aria-pressed="false" id="aswanCard">
-              <span class="chapter-card-art chapter-aswan"></span>
-              <span class="chapter-card-meta">
-                <span class="chapter-card-kicker">Chapter II</span>
-                <span class="chapter-card-name">Aswan</span>
-                <span class="chapter-card-tag">Nile islands · Abu Simbel</span>
-              </span>
-              <span class="chapter-card-state" id="aswanState">Complete Skyway to unlock</span>
-            </button>
-            <button class="chapter-card locked" type="button" data-chapter="cairo" aria-pressed="false" id="cairoCard">
-              <span class="chapter-card-art chapter-cairo"></span>
-              <span class="chapter-card-meta">
-                <span class="chapter-card-kicker">Chapter III</span>
-                <span class="chapter-card-name">Giza</span>
-                <span class="chapter-card-tag">Giza pyramids · desert run</span>
-              </span>
-              <span class="chapter-card-state" id="cairoState">Complete Aswan to unlock</span>
-            </button>
+
+          <div class="menu-panel chapter-select" aria-label="Choose chapter">
+            <div class="hero-select-label">
+              <span class="hero-select-line"></span>
+              <span>Choose chapter</span>
+              <span class="hero-select-line"></span>
+            </div>
+            <div class="chapter-cards">
+              <button class="chapter-card selected" type="button" data-chapter="skyway" aria-pressed="true">
+                <span class="chapter-card-art chapter-skyway"></span>
+                <span class="chapter-card-meta">
+                  <span class="chapter-card-kicker">Chapter I</span>
+                  <span class="chapter-card-name">The Skyway</span>
+                  <span class="chapter-card-tag">Golden clouds · 720 m</span>
+                </span>
+                <span class="chapter-card-state" id="skywayState">Unlocked</span>
+              </button>
+              <button class="chapter-card locked" type="button" data-chapter="aswan" aria-pressed="false" id="aswanCard">
+                <span class="chapter-card-art chapter-aswan"></span>
+                <span class="chapter-card-meta">
+                  <span class="chapter-card-kicker">Chapter II</span>
+                  <span class="chapter-card-name">Aswan</span>
+                  <span class="chapter-card-tag">Nile islands · Abu Simbel</span>
+                </span>
+                <span class="chapter-card-state" id="aswanState">Complete Skyway to unlock</span>
+              </button>
+              <button class="chapter-card locked" type="button" data-chapter="cairo" aria-pressed="false" id="cairoCard">
+                <span class="chapter-card-art chapter-cairo"></span>
+                <span class="chapter-card-meta">
+                  <span class="chapter-card-kicker">Chapter III</span>
+                  <span class="chapter-card-name">Giza</span>
+                  <span class="chapter-card-tag">Pyramids · desert run</span>
+                </span>
+                <span class="chapter-card-state" id="cairoState">Complete Aswan to unlock</span>
+              </button>
+            </div>
           </div>
         </div>
 
-        <div class="start-actions">
+        <div class="start-actions menu-actions">
           <button id="startBtn" class="btn btn-primary" type="button">
             <span>Begin the ascent</span>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M5 12h14M13 6l6 6-6 6" />
             </svg>
           </button>
-          <div class="best-badge">
-            <span>Personal best</span>
-            <strong id="bestStart">No runs yet</strong>
+          <button id="rotateBtn" class="btn btn-ghost menu-rotate" type="button" title="Rotate / fullscreen for wider view">
+            <span>Rotate screen</span>
+          </button>
+          <div class="best-badge menu-best">
+            <span>Tip</span>
+            <strong>Use Settings for difficulty</strong>
           </div>
         </div>
         <div class="control-hints">
@@ -254,13 +262,6 @@
           <div class="hint touch-only"><span class="touch-chip coral">Leap</span><span>jump</span></div>
           <div class="hint touch-only"><span class="touch-chip">Swipe</span><span>look around</span></div>
         </div>
-      </div>
-      <div class="start-footer desktop-only">
-        <span><b>720 m</b> of open sky</span>
-        <span class="foot-dot"></span>
-        <span id="startMotes"><b>0</b> sun motes</span>
-        <span class="foot-dot"></span>
-        <span><b>Golden hour</b>, endless horizon</span>
       </div>
     </section>
 
@@ -293,6 +294,14 @@
         <div class="eyebrow centered">Settings</div>
         <h2 class="serif-title">Tune the sky.</h2>
         <div class="settings-list">
+          <div class="setting-row setting-row-difficulty">
+            <span class="setting-label">Difficulty</span>
+            <div class="difficulty-options" id="difficultyOptions" role="group" aria-label="Difficulty">
+              <button class="setting-toggle difficulty-btn" data-difficulty="beginner" type="button" aria-pressed="false">Beginner</button>
+              <button class="setting-toggle difficulty-btn selected" data-difficulty="medium" type="button" aria-pressed="true">Medium</button>
+              <button class="setting-toggle difficulty-btn" data-difficulty="hard" type="button" aria-pressed="false">Hard</button>
+            </div>
+          </div>
           <label class="setting-row">
             <span class="setting-label">Sound</span>
             <button id="settingsMuteBtn" class="setting-toggle" type="button" aria-pressed="false">On</button>
