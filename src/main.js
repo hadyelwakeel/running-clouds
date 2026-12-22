@@ -44,6 +44,7 @@ const SOFI_LAUGH_SRC = '/audio/sofi-laugh.mp3';
 const SOFI_HIT_SRC = '/audio/sofi-hit.mp3';
 const RASHIDA_GOAT_SRC = '/audio/rashida-goat.mp3';
 const CROC_SOUND_SRC = '/audio/crocodile-sound.mp3';
+const GIZA_MONSTER_SRC = '/audio/pharaoh-monster.mp3';
 const FALL_LOSE_SRC = '/audio/fall-lose.mp3';
 const RUN_LOOP_SRC = '/audio/run-gravel.mp3';
 
@@ -1926,6 +1927,35 @@ let chapterSwitchToken = 0;
         if (!near && dist > 12) {
           c._soundPlayed = false;
         }
+      }
+    }
+
+    // --- Giza mummy proximity sound (regular monsters, not final boss) ---
+    if (state === 'playing' && chapter === 'cairo' && gizaLevel && Array.isArray(gizaLevel.hazards)) {
+      for (let i = 0; i < gizaLevel.hazards.length; i++) {
+        const h = gizaLevel.hazards[i];
+        if (!h || !h.mesh) continue;
+        const dx = h.current.x - player.pos.x;
+        const dz = h.current.z - player.pos.z;
+        const dist = Math.hypot(dx, dz);
+        h._soundCooldown = Math.max(0, (h._soundCooldown || 0) - dt);
+        const near = dist < 10;
+        const veryNear = dist < 5.5;
+        if (near && !h._soundPlayed && h._soundCooldown <= 0) {
+          h._sound = audio.playTrackedSfx ? audio.playTrackedSfx(GIZA_MONSTER_SRC, { volume: veryNear ? 0.4 : 0.24 }) : null;
+          if (!h._sound) { audio.playSfx(GIZA_MONSTER_SRC, { volume: veryNear ? 0.4 : 0.24 }); }
+          h._soundPlayed = true;
+          h._soundCooldown = 8 + Math.random() * 5;
+        }
+        if (h._sound) {
+          const vol = dist < 4 ? 0.46 : dist < 7 ? 0.3 : dist < 10 ? 0.14 : 0.04;
+          try { h._sound.volume = Math.max(0, Math.min(0.5, vol)); } catch {}
+          if (h._sound.ended || dist > 14) {
+            try { if (!h._sound.ended) h._sound.pause(); } catch {}
+            h._sound = null;
+          }
+        }
+        if (!near && dist > 12) h._soundPlayed = false;
       }
     }
 
