@@ -139,13 +139,255 @@ export async function createAswan(scene,url='./aswan/'){
  flush()
  }
 
- function update(distance,time){
+ // --- Crocodile guards (Aswan only) ---
+ const crocTex = [];
+ const crocBase = url.replace(/aswan\/?$/, '') + 'assets/crocodile/';
+ for (let i=1;i<=20;i++){
+  try {
+   const t = await loader.loadAsync(crocBase + 'crocodile_' + String(i).padStart(2,'0') + '.png');
+   t.colorSpace = T.SRGBColorSpace; crocTex.push(t);
+  } catch {
+   // keep frame slot empty; guard will fallback
+  }
+ }
+ // frame helpers (0-based)
+ const F = {
+  GUARD_SIDE:[0,4,5,13,19], // 01,05,06,14,20
+  GUARD_FRONT:[1,2,3], // 02,03,04
+  BACK:6, // 07
+  THREAT:7, // 08
+  AIM1:8, AIM2:10, // 09,11
+  STAB_FWD:9, // 10
+  STAB_SIDE:11, // 12
+  SWEEP:12, // 13
+  ROAR:14, // 15
+  LUNGE:15, // 16
+  HIT:16, DOWN:17, GETUP:18, ANGRY:19
+ };
+ function makeCroc(x,y,z,opts={}){
+  const g=new T.Group(); g.position.set(x,y,z); root.add(g);
+  const mat=new T.SpriteMaterial({map:crocTex[0], transparent:true, depthWrite:false});
+  materials.add(mat);
+  const sp=new T.Sprite(mat);
+  const sc=2.9; sp.scale.set(sc,sc,1); sp.position.y=sc*0.45; g.add(sp);
+  const home=new T.Vector3(x,y,z);
+  return {
+   group:g, sprite:sp, mat, home, baseX:x, baseZ:z, baseY:y,
+   current:new T.Vector3(x,y+1.1,z),
+   facing: opts.facing || 1, // 1 right, -1 left
+   mode: opts.mode || 'side', // side/front
+   state:'guard', stateT:0, frameT:0, frameI:0,
+   bobPhase:rand()*Math.PI*2,
+   stepDir:1, stepT: 1.5+rand()*2.5, stepOffset:0,
+   cooldown: 1+rand()*1.5, warnT:0, aimPhase:0,
+   attackActive:false, attackDidHit:false, lungeT:0, lungeBack:false,
+   playerWasNear:false, roarT:0, returnT:0,
+   hitCooldown:0, // prevents same croc re-hit lockout timer
+   activeDist: 95,
+  };
+ }
+ const crocodiles=[];
+ // 6+ crocodiles spread across Aswan
+ crocodiles.push(makeCroc(path(90)+2.4, 0, -90, {facing:-1, mode:'side'}));      // near Nile bank / road edge
+ crocodiles.push(makeCroc(path(200)-2.6, 0, -200, {facing:1, mode:'front'}));    // in front of Nubian houses area
+ crocodiles.push(makeCroc(path(320)+2.8, 0, -320, {facing:-1, mode:'side'}));    // among palms / near boats side
+ crocodiles.push(makeCroc(path(440)-1.6, 0, -440, {facing:1, mode:'side'}));     // on the road itself (slightly offset)
+ crocodiles.push(makeCroc(path(560)+2.5, 0, -560, {facing:-1, mode:'front'}));   // among palms / houses
+ crocodiles.push(makeCroc(path(660)-2.2, 0, -660, {facing:1, mode:'side'}));     // near end of stage
+
+ function setCrocFrame(c, idx){
+  c.frameI=idx;
+  c.mat.map = crocTex[idx] || crocTex[0];
+  c.mat.needsUpdate = true;
+ }
+ function facePlayer(c, player){
+  if(!player) return;
+  const dx = player.x - c.group.position.x;
+  if (Math.abs(dx) > 0.15) c.facing = dx >= 0 ? 1 : -1;
+ }
+ function setFacingScale(c){
+  const base=2.9;
+  // front/back frames should not be mirrored oddly; side frames flip by facing
+  const sideFrames = new Set([0,4,5,13,19,7,8,9,10,11,12,14,15,16,17,18]);
+  const flip = sideFrames.has(c.frameI) ? (c.facing < 0 ? -1 : 1) : 1;
+  c.sprite.scale.x = base * flip;
+  c.sprite.scale.y = base;
+ }
+ function dist2D(a,b){ const dx=a.x-b.x, dz=a.z-b.z; return Math.sqrt(dx*dx+dz*dz); }
+
+ function updateCroc(c, dt, time, player, playerDist){
+  c.hitCooldown = Math.max(0, c.hitCooldown - dt);
+  const nearToCamera = Math.abs(( -c.baseZ) - playerDist) < c.activeDist;
+  c.group.visible = nearToCamera;
+  if (!nearToCamera) { c.attackActive=false; return; }
+
+  c.stateT += dt;
+  c.frameT += dt;
+  c.cooldown = Math.max(0, c.cooldown - dt);
+
+  const px = player ? player.x : c.baseX;
+  const pz = player ? player.z : c.baseZ;
+  const dx = px - c.group.position.x;
+  const dz = pz - c.group.position.z;
+  const d = Math.sqrt(dx*dx+dz*dz);
+  const inRange = d < 8.0;
+  const farAway = d > 10.5;
+
+  // small bob
+  const bob = Math.sin(time*2.2 + c.bobPhase) * 0.04;
+
+  if (c.state === 'guard') {
+   c.attackActive = false;
+   // idle frames
+   const guardFrames = c.mode === 'front' ? F.GUARD_FRONT : F.GUARD_SIDE;
+   if (c.frameT > 0.28) { c.frameT=0; setCrocFrame(c, guardFrames[Math.floor(time*1.2 + c.bobPhase) % guardFrames.length]); }
+   // occasional short side step around home, no long walk
+   c.stepT -= dt;
+   if (c.stepT <= 0) { c.stepT = 1.8 + rand()*2.2; c.stepDir *= -1; }
+   const targetOffset = Math.sin(time*0.35 + c.bobPhase) * 0.55 * c.stepDir;
+   c.stepOffset += (targetOffset - c.stepOffset) * Math.min(1, dt*0.8);
+   const nx = c.baseX + c.stepOffset;
+   // clamp within 2m of home
+   c.group.position.x += (Math.max(c.baseX-2, Math.min(c.baseX+2, nx)) - c.group.position.x) * Math.min(1, dt*1.2);
+   c.group.position.z += (c.baseZ - c.group.position.z) * Math.min(1, dt*1.2);
+   c.group.position.y = c.baseY + bob;
+   if (c.mode !== 'front') {
+    // keep default facing but slight look
+    // no-op; facing stays as patrol/guard
+   } else {
+    // front guard can still face player subtly by switching not necessary
+   }
+   if (inRange && c.cooldown <= 0) { c.state='alert'; c.stateT=0; c.frameT=0; c.playerWasNear=true; facePlayer(c, player); setCrocFrame(c, F.THREAT); }
+  }
+  else if (c.state === 'alert') {
+   c.attackActive=false;
+   facePlayer(c, player);
+   c.group.position.x += (c.baseX + c.stepOffset - c.group.position.x) * Math.min(1, dt*1.5);
+   c.group.position.y = c.baseY + bob;
+   setCrocFrame(c, F.THREAT);
+   if (farAway) { c.state='guard'; c.stateT=0; }
+   else if (c.stateT > 0.45) { c.state='aim'; c.stateT=0; c.frameT=0; c.aimPhase=0; setCrocFrame(c, F.AIM1); }
+  }
+  else if (c.state === 'aim') {
+   c.attackActive=false;
+   facePlayer(c, player);
+   c.group.position.y = c.baseY + bob;
+   if (c.stateT < 0.25) setCrocFrame(c, F.AIM1);
+   else setCrocFrame(c, F.AIM2);
+   if (farAway) { c.state='guard'; c.stateT=0; }
+   else if (c.stateT > 0.55) {
+    // choose attack
+    c.state='attack'; c.stateT=0; c.frameT=0; c.attackDidHit=false; c.attackActive=true; c.lungeT=0; c.lungeBack=false;
+    const adx = px - c.group.position.x; const adz = pz - c.group.position.z;
+    const side = Math.abs(adx) > Math.abs(adz) * 0.8 && Math.abs(adx) > 0.7;
+    const front = Math.abs(adz) > Math.abs(adx) * 0.7;
+    if (side && !front) { c.attackKind='side'; setCrocFrame(c, F.STAB_SIDE); }
+    else if (front) { c.attackKind='fwd'; setCrocFrame(c, F.STAB_FWD); }
+    else { c.attackKind = Math.random() < 0.5 ? 'sweep' : 'fwd'; setCrocFrame(c, c.attackKind==='sweep'?F.SWEEP:F.STAB_FWD); }
+    // occasional lunge bite follow-up decision
+    c.doLunge = Math.random() < 0.35;
+    facePlayer(c, player);
+   }
+  }
+  else if (c.state === 'attack') {
+   c.attackActive = c.stateT < 0.35; // active hit window
+   const lungeSpeed = 4.2;
+   if (c.attackKind === 'fwd') {
+    // short thrust toward player then return
+    const dirZ = (pz - c.baseZ) >= 0 ? 1 : -1;
+    if (c.stateT < 0.18) c.group.position.z += dirZ * lungeSpeed * dt * 0.8;
+    else c.group.position.z += (c.baseZ - c.group.position.z) * Math.min(1, dt*4);
+    setCrocFrame(c, F.STAB_FWD);
+   } else if (c.attackKind === 'side') {
+    const dirX = c.facing;
+    if (c.stateT < 0.18) c.group.position.x += dirX * lungeSpeed * dt * 0.8;
+    else c.group.position.x += (Math.max(c.baseX-2,Math.min(c.baseX+2,c.baseX + c.stepOffset)) - c.group.position.x) * Math.min(1, dt*4);
+    setCrocFrame(c, F.STAB_SIDE);
+   } else if (c.attackKind === 'sweep') {
+    if (c.stateT < 0.18) c.group.position.x += c.facing * 1.5 * dt;
+    else c.group.position.x += (c.baseX + c.stepOffset - c.group.position.x) * Math.min(1, dt*4);
+    setCrocFrame(c, F.SWEEP);
+   } else if (c.attackKind === 'lunge') {
+    // short lunge bite then return home
+    c.attackActive = c.stateT < 0.4;
+    const tx = c.lungeTargetX ?? c.baseX;
+    const tz = c.lungeTargetZ ?? c.baseZ;
+    if (!c.lungeBack && c.stateT < 0.25) {
+     c.group.position.x += (tx - c.group.position.x) * Math.min(1, dt*6);
+     c.group.position.z += (tz - c.group.position.z) * Math.min(1, dt*6);
+    } else {
+     c.lungeBack = true;
+     c.group.position.x += (c.baseX + c.stepOffset - c.group.position.x) * Math.min(1, dt*3.5);
+     c.group.position.z += (c.baseZ - c.group.position.z) * Math.min(1, dt*3.5);
+    }
+    setCrocFrame(c, F.LUNGE);
+   }
+   c.group.position.y = c.baseY + bob;
+   if (c.stateT > 0.42 && c.doLunge && c.attackKind !== 'lunge') {
+    // follow-up lunge bite, short
+    c.state='attack'; c.stateT=0; c.attackKind='lunge'; c.doLunge=false; c.attackActive=true; c.lungeBack=false;
+    const dirX = (px - c.group.position.x); const dirZ = (pz - c.group.position.z); const len=Math.hypot(dirX,dirZ)||1;
+    c.lungeTargetX = c.group.position.x + (dirX/len)*1.2;
+    c.lungeTargetZ = c.group.position.z + (dirZ/len)*1.2;
+    setCrocFrame(c, F.LUNGE);
+   } else if (c.stateT > 0.55) {
+    // if player passed without touch
+    const passed = !c.attackDidHit && (d < 3.0 ? false : true);
+    if (passed && d < 9) { c.state='roar'; c.stateT=0; c.attackActive=false; setCrocFrame(c,F.ROAR); }
+    else { c.state='cooldown'; c.stateT=0; c.attackActive=false; c.cooldown = 1.1 + rand()*0.7; }
+   }
+  }
+  else if (c.state === 'roar') {
+   c.attackActive=false;
+   setCrocFrame(c, F.ROAR);
+   c.group.position.x += (c.baseX + c.stepOffset - c.group.position.x) * Math.min(1, dt*2);
+   c.group.position.z += (c.baseZ - c.group.position.z) * Math.min(1, dt*2);
+   c.group.position.y = c.baseY + bob;
+   if (c.stateT > 0.7) { c.state='cooldown'; c.stateT=0; c.cooldown = 0.9 + rand()*0.6; }
+  }
+  else if (c.state === 'cooldown') {
+   c.attackActive=false;
+   const guardFrames = c.mode === 'front' ? F.GUARD_FRONT : F.GUARD_SIDE;
+   if (c.frameT > 0.28) { c.frameT=0; setCrocFrame(c, guardFrames[Math.floor(time*1.2 + c.bobPhase) % guardFrames.length]); }
+   c.group.position.x += (c.baseX + c.stepOffset - c.group.position.x) * Math.min(1, dt*2);
+   c.group.position.z += (c.baseZ - c.group.position.z) * Math.min(1, dt*2);
+   c.group.position.y = c.baseY + bob;
+   if (farAway) { c.state='guard'; c.stateT=0; }
+   else if (c.cooldown <= 0) { c.state = inRange ? 'alert' : 'guard'; c.stateT=0; if(c.state==='alert'){ facePlayer(c,player); setCrocFrame(c,F.THREAT);} }
+  }
+  else if (c.state === 'hit') {
+   c.attackActive=false;
+   if (c.stateT < 0.25) setCrocFrame(c, F.HIT);
+   else { c.state='down'; c.stateT=0; setCrocFrame(c,F.DOWN); }
+   c.group.position.y = c.baseY;
+  }
+  else if (c.state === 'down') {
+   c.attackActive=false; setCrocFrame(c, F.DOWN);
+   if (c.stateT > 1.0) { c.state='getup'; c.stateT=0; setCrocFrame(c,F.GETUP); }
+  }
+  else if (c.state === 'getup') {
+   c.attackActive=false;
+   if (c.stateT < 0.2) setCrocFrame(c, F.GETUP); else setCrocFrame(c, F.ANGRY);
+   c.group.position.x += (c.baseX - c.group.position.x) * Math.min(1, dt*2);
+   c.group.position.z += (c.baseZ - c.group.position.z) * Math.min(1, dt*2);
+   if (c.stateT > 0.7) { c.state='cooldown'; c.stateT=0; c.cooldown=0.8; }
+  }
+
+  setFacingScale(c);
+  c.current.set(c.group.position.x, c.baseY + 1.1, c.group.position.z);
+ }
+
+ function markCrocHitPlayer(c){ c.attackDidHit = true; c.attackActive=false; c.state='cooldown'; c.stateT=0; c.cooldown = 1.3 + rand()*0.6; c.hitCooldown = 1.2; }
+ function hitCroc(c){ if(c.state==='hit'||c.state==='down'||c.state==='getup') return; c.state='hit'; c.stateT=0; c.attackActive=false; setCrocFrame(c,F.HIT); }
+
+ function update(distance,time,dt=0.016,player){
  for(let o of moving){o.group.position.y=.072*sin(time*1.8+o.d);o.group.position.x=2*sin(time*.21+o.d)}
  clock.value=time;sky.position.z=-distance
+ for(const c of crocodiles) updateCroc(c, dt, time, player, distance);
  for(let j=0;j<chunks.length;j++)chunks[j].visible=j*40<distance+150&&j*40>distance-65
  }
- update(0,0)
- return {root,update,dispose(){root.removeFromParent();root.traverse(o=>{if(o.isInstancedMesh)o.dispose()});for(let m of materials)m.dispose();for(let g of geos)g.dispose();village.dispose();temple.dispose();[scene.background,scene.fog]=old}}
+ update(0,0,0,null)
+ return {root,update,crocodiles,markCrocHitPlayer,hitCroc,dispose(){root.removeFromParent();root.traverse(o=>{if(o.isInstancedMesh)o.dispose()});for(let m of materials)m.dispose();for(let g of geos)g.dispose();for(let t of crocTex)t.dispose?.();village.dispose();temple.dispose();[scene.background,scene.fog]=old}}
 }
 
 const key='runningClouds.chapter2.aswan'

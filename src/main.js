@@ -102,6 +102,7 @@ function boot() {
   let aswanLevel = null;
   let aswanRun = null;
   let aswanLoadToken = 0;
+let chapterSwitchToken = 0;
   let aswanMoteGroup = null;
   let aswanMoteMeshes = [];
   let aswanMotesCollected = 0;
@@ -757,11 +758,13 @@ function boot() {
       return true;
     } catch (err) {
       console.error('Failed to load Aswan:', err);
-      chapter = 'skyway';
-      storageSet(STORAGE_CHAPTER, 'skyway');
-      applyChapterVisuals();
-      syncChapterUi();
-      showToast('Aswan failed to load. Tap Aswan to retry.', 'warn', 3200);
+      if (token === aswanLoadToken && chapter === 'aswan') {
+        chapter = 'skyway';
+        storageSet(STORAGE_CHAPTER, 'skyway');
+        applyChapterVisuals();
+        syncChapterUi();
+        showToast('Aswan failed to load. Tap Aswan to retry.', 'warn', 3200);
+      }
       return false;
     }
   }
@@ -781,11 +784,13 @@ function boot() {
       return true;
     } catch (err) {
       console.error('Failed to load Giza:', err);
-      chapter = 'aswan';
-      storageSet(STORAGE_CHAPTER, 'aswan');
-      applyChapterVisuals();
-      syncChapterUi();
-      showToast('Giza failed to load. Tap Giza to retry.', 'warn', 3200);
+      if (token === gizaLoadToken && chapter === 'cairo') {
+        chapter = 'aswan';
+        storageSet(STORAGE_CHAPTER, 'aswan');
+        applyChapterVisuals();
+        syncChapterUi();
+        showToast('Giza failed to load. Tap Giza to retry.', 'warn', 3200);
+      }
       return false;
     }
   }
@@ -801,18 +806,23 @@ function boot() {
       syncChapterUi();
       return false;
     }
+    const token = ++chapterSwitchToken;
     chapter = next;
     if (persist) storageSet(STORAGE_CHAPTER, chapter);
+    syncChapterUi();
     if (chapter === 'aswan') {
       const ok = await loadAswanChapter();
+      if (token !== chapterSwitchToken) return false;
       if (!ok) return false;
     } else if (chapter === 'cairo') {
       const ok = await loadGizaChapter();
+      if (token !== chapterSwitchToken) return false;
       if (!ok) return false;
     } else {
       aswanLoadToken++; // invalidate stale loads
       gizaLoadToken++;
     }
+    if (token !== chapterSwitchToken) return false;
     applyChapterVisuals();
     resetRunState();
     syncChapterUi();
@@ -1251,13 +1261,20 @@ function boot() {
       e.currentTarget.blur();
       audio.click();
       const next = card.dataset.chapter;
-      if (!next) return;
+      if (!next || ui._chapterSwitching) return;
       if (next === 'aswan' && !Aswan.isAswanUnlocked()) {
         showToast('Complete Skyway first to unlock Aswan.', 'warn', 2200);
         syncChapterUi();
         return;
       }
-      await setChapter(next, { persist: true });
+      if (next === 'cairo' && !Giza.isCairoUnlocked()) {
+        showToast('Complete Aswan first to unlock Giza.', 'warn', 2200);
+        syncChapterUi();
+        return;
+      }
+      ui._chapterSwitching = true;
+      try { await setChapter(next, { persist: true }); }
+      finally { ui._chapterSwitching = false; }
     });
   });
 
@@ -1768,6 +1785,47 @@ function boot() {
             }
           }
         }
+      } else if (chapter === 'aswan' && aswanLevel && Array.isArray(aswanLevel.crocodiles)) {
+        const center = new THREE.Vector3(pcx, pcy, pcz);
+        for (let i = 0; i < aswanLevel.crocodiles.length; i++) {
+          const c = aswanLevel.crocodiles[i];
+          if (!c || !c.group || !c.group.visible) continue;
+          if (c.hitCooldown > 0) continue;
+          if (Math.abs(c.current.z - pcz) > 3.5) continue;
+          const dx = c.current.x - pcx;
+          const dy = c.current.y - pcy;
+          const dz = c.current.z - pcz;
+          const reach = c.attackActive ? 2.05 : 1.25;
+          if (dx * dx + dy * dy + dz * dz <= reach * reach) {
+            // only hurt player on attack contact
+            if (!c.attackActive) continue;
+            let nx = pcx - c.current.x;
+            let nz = pcz - c.current.z;
+            const len = Math.hypot(nx, nz) || 1;
+            nx /= len; nz /= len;
+            player.vel.x = nx * 6.8 + player.vel.x * 0.15;
+            player.vel.z = nz * 6.8 + player.vel.z * 0.15;
+            player.vel.y = 5.8;
+            player.grounded = false;
+            player.island = null;
+            coyote = 0;
+            jumpBuffer = 0;
+            invulnerable = 1.7;
+            shake = 0.34;
+            streak = 0;
+            streakTimer = 0;
+            player.hp = Math.max(0, player.hp - 1);
+            updateHearts();
+            world.burst(center, '#7ad3a8', '#d7c27a', 16, 3.4);
+            flashScreen('radial-gradient(circle at 50% 55%, rgba(255,225,150,0.45), rgba(60,120,70,0.18))', 0.45, 360);
+            if (selectedHero === 'girl') audio.playSfx(SOFI_HIT_SRC, { volume: 0.85 }); else audio.hit();
+            hero.play('collision', { force: true, onEnd: () => { if (state === 'playing') hero.play('idle', { force: true }); } });
+            if (typeof aswanLevel.markCrocHitPlayer === 'function') aswanLevel.markCrocHitPlayer(c);
+            if (player.hp <= 0) { triggerGameOver("A crocodile guard got you! 3 hits = Game Over."); return; }
+            showToast(`Hit! ${player.hp} heart${player.hp === 1 ? '' : 's'} left`, 'bad', 1800);
+            break;
+          }
+        }
       }
     }
 
@@ -1990,7 +2048,7 @@ function boot() {
         moveRight,
       }, camera);
       if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(Math.max(0, -player.pos.z), elapsed, dt, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
-      else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed); }
+      else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed, dt, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
       else { world.update(dt, elapsed, player.pos); }
       updateRashida(dt);
       updateHud();
@@ -2007,7 +2065,7 @@ function boot() {
       hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: Math.abs(titleYawDiff) > Math.PI * 0.55 }, camera);
       computeFollowCamera(dt, true, false);
       if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(0, elapsed, 0, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
-      else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(0, elapsed); }
+      else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(0, elapsed, 0, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
       else { world.update(dt, elapsed, player.pos); }
       updateRashida(dt);
     } else if (state === 'paused') {
@@ -2026,7 +2084,7 @@ function boot() {
       hero.setVisible(true);
       if (hero.mode !== 'win') hero.play('win', { force: true });
       hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: true }, camera);
-      if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(Math.max(0, -player.pos.z), elapsed); } else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed); }
+      if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(Math.max(0, -player.pos.z), elapsed, dt, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); } else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed, dt, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
       else { world.update(dt, elapsed, player.pos); }
       computeFollowCamera(dt, false, true);
       updateRashida(dt);
