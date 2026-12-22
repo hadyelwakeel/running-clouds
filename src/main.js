@@ -141,6 +141,9 @@ let chapterSwitchToken = 0;
   function chapterCollected() { return chapter === 'cairo' ? gizaMotesCollected : chapter === 'aswan' ? aswanMotesCollected : motesCollected; }
 
   function currentMusic() {
+    // Giza always uses its own GIZA_MUSIC_MIX (see applyMusicForContext),
+    // even when Bakkar is selected. Bakkar's Mounir song is Aswan-only.
+    if (chapter === 'cairo') return null;
     if (chapter === 'aswan' && selectedHero === 'bakkar') {
       return { src: BAKKAR_ASWAN_MUSIC_SRC, volume: BAKKAR_ASWAN_MUSIC_VOLUME };
     }
