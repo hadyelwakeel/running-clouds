@@ -736,6 +736,8 @@ let chapterSwitchToken = 0;
     const isAswan = chapter === 'aswan' && !!aswanLevel;
     const isGiza = chapter === 'cairo' && !!gizaLevel;
     if (world.root) world.root.visible = !(isAswan || isGiza);
+    if (aswanLevel && aswanLevel.root) aswanLevel.root.visible = isAswan;
+    if (gizaLevel && gizaLevel.root) gizaLevel.root.visible = isGiza;
     if (aswanMoteGroup) aswanMoteGroup.visible = isAswan;
     if (gizaMoteGroup) gizaMoteGroup.visible = isGiza;
     if (!isAswan && !isGiza) {

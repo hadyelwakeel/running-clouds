@@ -241,15 +241,15 @@ export async function createAswan(scene,url='./aswan/'){
    // idle frames
    const guardFrames = c.mode === 'front' ? F.GUARD_FRONT : F.GUARD_SIDE;
    if (c.frameT > 0.28) { c.frameT=0; setCrocFrame(c, guardFrames[Math.floor(time*1.2 + c.bobPhase) % guardFrames.length]); }
-   // occasional short side step around home, no long walk
+   // side-to-side guard movement around home (short range) to make passing harder
    c.stepT -= dt;
-   if (c.stepT <= 0) { c.stepT = 1.8 + rand()*2.2; c.stepDir *= -1; }
-   const targetOffset = Math.sin(time*0.35 + c.bobPhase) * 0.55 * c.stepDir;
-   c.stepOffset += (targetOffset - c.stepOffset) * Math.min(1, dt*0.8);
+   if (c.stepT <= 0) { c.stepT = 1.1 + rand()*1.0; c.stepDir *= -1; }
+   const targetOffset = Math.sin(time * 1.9 + c.bobPhase) * 1.7 * c.stepDir;
+   c.stepOffset += (targetOffset - c.stepOffset) * Math.min(1, dt * 2.4);
    const nx = c.baseX + c.stepOffset;
    // clamp within 2m of home
-   c.group.position.x += (Math.max(c.baseX-2, Math.min(c.baseX+2, nx)) - c.group.position.x) * Math.min(1, dt*1.2);
-   c.group.position.z += (c.baseZ - c.group.position.z) * Math.min(1, dt*1.2);
+   c.group.position.x += (Math.max(c.baseX - 2, Math.min(c.baseX + 2, nx)) - c.group.position.x) * Math.min(1, dt * 2.8);
+   c.group.position.z += (c.baseZ - c.group.position.z) * Math.min(1, dt * 1.5);
    c.group.position.y = c.baseY + bob;
    if (c.mode !== 'front') {
     // keep default facing but slight look
