@@ -179,7 +179,8 @@ export async function createCairo(scene, url = './cairo/') {
 
   // Final boss priest (end of Giza) + beam projectiles
   const beams = [];
-  const boss = { mesh:null, sprite:null, frames:priestFrames, frame:0, frameT:0, x:path(690), z:-700, fireT:0, active:true, current:new T.Vector3(path(690),1.3,-700) };
+  const bossDist = 680;
+  const boss = { mesh:null, sprite:null, frames:priestFrames, frame:0, frameT:0, x:path(bossDist), z:-bossDist, fireT:0, active:true, current:new T.Vector3(path(bossDist),1.3,-bossDist) };
   {
     const s = makeSprite(priestFrames, 3.8);
     s.group.position.set(boss.x,0,boss.z);
