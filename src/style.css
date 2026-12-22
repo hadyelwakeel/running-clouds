@@ -1983,6 +1983,7 @@ body.hide-touch-controls #mobileControls { display: none !important; }
 .chapter-card-art { width:86px; min-width:86px; height:86px; border-radius:16px; background-size:cover; background-position:center; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.12); }
 .chapter-skyway { background-image: linear-gradient(180deg, #7aa7ff 0%, #ffcf96 55%, #ffb06f 100%); }
 .chapter-aswan { background-image: linear-gradient(180deg, #ffd89a 0%, #f0a45a 45%, #2a8a8a 100%); }
+.chapter-cairo { background-image: linear-gradient(180deg, #ffd08a 0%, #e7b06a 40%, #c98a4b 100%); }
 .chapter-card-meta { display:flex; flex-direction:column; gap:4px; min-width:0; }
 .chapter-card-kicker { font-size:9px; font-weight:800; letter-spacing:.18em; text-transform:uppercase; color: rgba(255,223,170,0.78); }
 .chapter-card-name { font-family: var(--font-serif); font-size:30px; line-height:0.95; color:#fff7ea; }
