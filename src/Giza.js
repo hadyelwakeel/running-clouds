@@ -108,17 +108,18 @@ export async function createCairo(scene, url = './cairo/') {
   }
   makeBirds();
 
-  // Camels
+  // Camels (sprite)
   function camel(x,y,z,dir=1){
-    const g=new T.Group(); g.position.set(x,y,z); g.scale.setScalar(1.0); g.rotation.y = dir>0?0:PI;
-    const m=new T.MeshStandardMaterial({color:0xc79a62,roughness:0.95}); const dk=new T.MeshStandardMaterial({color:0x8a623f,roughness:0.95}); mats.add(m); mats.add(dk);
-    const body=new T.Mesh(new T.BoxGeometry(2.2,0.9,0.8),m); body.position.y=1.3; g.add(body); geos.add(body.geometry);
-    const hump=new T.Mesh(new T.SphereGeometry(0.45,8,8),m); hump.position.set(0,1.85,0); g.add(hump); geos.add(hump.geometry);
-    const neck=new T.Mesh(new T.BoxGeometry(0.35,0.9,0.35),m); neck.position.set(0.9,1.95,0); neck.rotation.z=-0.5; g.add(neck); geos.add(neck.geometry);
-    const head=new T.Mesh(new T.BoxGeometry(0.55,0.28,0.32),m); head.position.set(1.35,2.35,0); g.add(head); geos.add(head.geometry);
-    const legs=[]; const pos=[[0.8,0.7,0.28],[0.8,0.7,-0.28],[-0.8,0.7,0.28],[-0.8,0.7,-0.28]];
-    for(const p of pos){ const leg=new T.Mesh(new T.BoxGeometry(0.18,1.0,0.18),dk); leg.position.set(p[0],p[1],p[2]); g.add(leg); geos.add(leg.geometry); legs.push(leg); }
-    root.add(g); movers.push({type:'camel',o:g,legs,ph:rand()*Math.PI*2,dir,baseX:x,baseZ:z});
+    const g=new T.Group(); g.position.set(x,y,z);
+    const mat = new T.SpriteMaterial({ map: camelFrames[0] || null, transparent:true, depthWrite:false });
+    mats.add(mat);
+    const sp = new T.Sprite(mat);
+    const sc = 3.1;
+    sp.scale.set(sc*dir, sc, 1);
+    sp.position.y = sc*0.45;
+    g.add(sp);
+    root.add(g);
+    movers.push({type:'camel',o:g, sprite:sp, mat, frames:camelFrames, frame:0, frameT:0, ph:rand()*Math.PI*2, dir, baseX:x, baseZ:z, walk:0});
   }
 
   // Boats on Nile
@@ -157,6 +158,7 @@ export async function createCairo(scene, url = './cairo/') {
   };
   const mummyFrames = await loadFrames('mummy','mummy',16);
   const priestFrames = await loadFrames('priest','priest',16);
+  const camelFrames = await loadFrames('camel','camel',20);
 
   function makeSprite(frames, scale=2.6){
     const mat = new T.SpriteMaterial({ map: frames[0] || null, transparent:true });
@@ -314,7 +316,23 @@ export async function createCairo(scene, url = './cairo/') {
     sky.position.z = -distance
     for(const m of movers){
       if(m.type==='bird'){ const d=m.o.userData; const t=time*d.sp + d.ph; m.o.position.x = d.p.x + cos(t)*d.r; m.o.position.z = d.p.z + sin(t*0.7)*d.r*0.4; m.o.position.y = d.p.y + sin(t*1.5)*0.8; m.o.rotation.y = -t*0.7; m.o.rotation.z = sin(t*6)*0.25; }
-      else if(m.type==='camel'){ const t=time*1.2 + m.ph; m.o.position.x = m.baseX + sin(t*0.25)*1.2; m.o.position.z = m.baseZ + ((time*6)%40 - 20); m.o.position.y = -0.1 + abs(sin(t))*0.03; m.legs.forEach((leg,i)=>{ leg.rotation.x = sin(t*2 + i*1.57)*0.35; }); }
+      else if(m.type==='camel'){
+        const t=time*0.55 + m.ph;
+        m.walk += dt * 0.8;
+        m.o.position.x = m.baseX + sin(t*0.9) * 4.2;
+        m.o.position.z = m.baseZ + cos(t*0.25) * 1.0;
+        m.o.position.y = abs(sin(t*1.8))*0.04;
+        // face walking direction
+        const dir = cos(t*0.9) >= 0 ? m.dir : -m.dir;
+        m.sprite.scale.x = 3.1 * dir;
+        m.frameT += dt;
+        if (m.frames && m.frames.length && m.frameT > 0.075) {
+          m.frameT = 0;
+          m.frame = (m.frame + 1) % m.frames.length;
+          m.mat.map = m.frames[m.frame];
+          m.mat.needsUpdate = true;
+        }
+      }
       else if(m.type==='boat'){ const t=time*0.4 + m.ph; m.o.position.z = m.baseZ + sin(t)*8; m.o.position.x = m.baseX + sin(t*0.7)*1.2; m.o.rotation.z = sin(t*1.2)*0.03; m.o.rotation.x = sin(t*0.8)*0.02; }
       else if(m.type==='guardian'){ const h=m.h; const t=time*h.speed + h.phase; h.mesh.position.x = h.baseX + sin(t)*h.amp; h.mesh.position.y = abs(sin(t*2))*0.08; h.mesh.rotation.y = sin(t) > 0 ? 0 : Math.PI; h.current.set(h.mesh.position.x, 1.1, h.baseZ); h.frameT += dt; if(h.frames && h.frames.length && h.frameT>0.09){ h.frameT=0; h.frame=(h.frame+1)%h.frames.length; h.sprite.material.map=h.frames[h.frame]; h.sprite.material.needsUpdate=true; } }
       else if(m.type==='boss'){

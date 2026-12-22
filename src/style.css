@@ -2122,3 +2122,18 @@ body.is-touch .menu-rotate{ display:inline-flex; }
   .chapter-cards{ gap:10px; }
   .chapter-card{ min-height: 84px; }
 }
+
+/* Start Game button */
+.start-actions{ align-items:center; }
+.start-game-btn{ margin-left:auto; min-width: 190px; justify-content:center; animation: startPulse 1.8s ease-in-out infinite; box-shadow: 0 10px 24px rgba(255,170,90,0.28); }
+.start-game-btn:hover{ transform: translateY(-2px) scale(1.01); }
+@keyframes startPulse{
+  0%,100%{ transform: translateY(0); box-shadow: 0 10px 24px rgba(255,170,90,0.22); }
+  50%{ transform: translateY(-2px); box-shadow: 0 14px 30px rgba(255,190,120,0.38); }
+}
+@media (max-width: 720px){
+  .start-game-btn{ margin-left:0; width:100%; order: 10; }
+}
+
+.chapter-start-row{ display:flex; justify-content:flex-end; margin-top:14px; }
+@media (max-width: 720px){ .chapter-start-row{ justify-content:stretch; } .chapter-start-row .start-game-btn{ width:100%; } }
