@@ -892,7 +892,7 @@ let chapterSwitchToken = 0;
     if (aswanMoteGroup) aswanMoteGroup.visible = isAswan;
     if (gizaMoteGroup) gizaMoteGroup.visible = isGiza;
     if (rashida && rashida.mesh) rashida.mesh.visible = !isNile;
-    hero.group.scale.setScalar(isNile ? 0.52 : 1);
+    hero.group.scale.setScalar(isNile ? 0.45 : 1);
     if (!isAswan && !isGiza && !isNile) {
       scene.background = new THREE.Color(0x9ac6ff);
       scene.fog = new THREE.FogExp2(0xbfd9ff, 0.0062);
@@ -1836,7 +1836,7 @@ let chapterSwitchToken = 0;
     const ev = nileLevel.stepBoat(dt, { laneDelta, jump: doJump }, elapsed);
     player.pos.copy(nileLevel.playerPos);
     player.vel.set(0, 0, -ev.distance);
-    player.speed = ev.finished ? 0 : 1;
+    player.speed = 0; // seated in the boat, never running
     maxDistance = Math.max(maxDistance, ev.distance);
     cam.targetYaw = 0;
     cam.targetPitch = 0.19;
@@ -1864,11 +1864,12 @@ let chapterSwitchToken = 0;
       showToast(`River monster hit! ${player.hp} heart${player.hp === 1 ? '' : 's'} left`, 'bad', 1800);
     }
 
-    // Player sits in the boat, back to camera, throughout the river.
+    // Player sits inside the boat, back to camera, throughout the river.
     if (!ev.finished) {
+      if (!hero.isLocked() && hero.mode !== 'idle') hero.play('idle', { force: true });
       hero.setVisible(invulnerable <= 0 || invulnerable > 1.2 || Math.sin(elapsed * 34) > -0.35);
-      hero.group.scale.setScalar(0.52);
-      hero.group.position.set(player.pos.x, 0.5 + player.pos.y, player.pos.z + 0.6);
+      hero.group.scale.setScalar(0.45);
+      hero.group.position.set(player.pos.x, 0.85 + player.pos.y, player.pos.z + 0.5);
       hero.group.rotation.y = 0;
       hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: false, viewSector: 'back', moveRight: 0 }, camera);
     } else {
@@ -2490,73 +2491,76 @@ let chapterSwitchToken = 0;
     if (state === 'playing') {
       runTime += dt;
       simulate(dt);
-      // Gameplay auto-follow: when the player is moving and hasn't touched the look controls,
-      // gently swing the camera behind their direction of travel (but not when backing toward camera).
-      const camFx = -Math.sin(cam.yaw);
-      const camFz = -Math.cos(cam.yaw);
-      const moveForwardDot = (player.vel.x * camFx + player.vel.z * camFz);
-      const movingBackward = moveForwardDot < -0.15 && player.speed > 0.35;
-      if (elapsed - cam.lastLookTime > 1.15 && player.speed > 1.2) {
-        // If moving mostly backward toward camera, keep camera in front so face is visible.
-        if (!movingBackward) {
-          cam.targetYaw = dampAngle(cam.targetYaw, player.heading, 1.5, dt);
-        }
-      }
-      cam.targetYaw = clamp(cam.targetYaw, -Math.PI * 2.5, Math.PI * 2.5);
       computeFollowCamera(dt, false, false);
-      hero.group.position.copy(player.pos);
-      hero.group.rotation.y = 0;
-      hero.group.rotation.z = 0;
-
-      // Drive sprite animation (collision/win/loss are locked inside hero).
-      if (!hero.isLocked()) {
-        if (!player.grounded) {
-          if (hero.mode !== 'jump') hero.play('jump', { force: true, restart: true });
-        } else if (landRecover > 0) {
-          landRecover = Math.max(0, landRecover - dt);
-          if (hero.mode !== 'jump') hero.play('jump', { force: true });
-        } else if (player.speed > 0.45) {
-          if (hero.mode !== 'run') hero.play('run', { force: true });
-        } else {
-          if (hero.mode !== 'idle') hero.play('idle', { force: true });
+      // Nile manages the seated passenger inside the boat (no running on the river).
+      if (chapter !== 'nile') {
+        // Gameplay auto-follow: when the player is moving and hasn't touched the look controls,
+        // gently swing the camera behind their direction of travel (but not when backing toward camera).
+        const camFx = -Math.sin(cam.yaw);
+        const camFz = -Math.cos(cam.yaw);
+        const moveForwardDot = (player.vel.x * camFx + player.vel.z * camFz);
+        const movingBackward = moveForwardDot < -0.15 && player.speed > 0.35;
+        if (elapsed - cam.lastLookTime > 1.15 && player.speed > 1.2) {
+          // If moving mostly backward toward camera, keep camera in front so face is visible.
+          if (!movingBackward) {
+            cam.targetYaw = dampAngle(cam.targetYaw, player.heading, 1.5, dt);
+          }
         }
+        cam.targetYaw = clamp(cam.targetYaw, -Math.PI * 2.5, Math.PI * 2.5);
+        hero.group.position.copy(player.pos);
+        hero.group.rotation.y = 0;
+        hero.group.rotation.z = 0;
+
+        // Drive sprite animation (collision/win/loss are locked inside hero).
+        if (!hero.isLocked()) {
+          if (!player.grounded) {
+            if (hero.mode !== 'jump') hero.play('jump', { force: true, restart: true });
+          } else if (landRecover > 0) {
+            landRecover = Math.max(0, landRecover - dt);
+            if (hero.mode !== 'jump') hero.play('jump', { force: true });
+          } else if (player.speed > 0.45) {
+            if (hero.mode !== 'run') hero.play('run', { force: true });
+          } else {
+            if (hero.mode !== 'idle') hero.play('idle', { force: true });
+          }
+        }
+
+        const yawDiff = Math.atan2(Math.sin(cam.yaw - player.heading), Math.cos(cam.yaw - player.heading));
+        const ad = Math.abs(yawDiff);
+        let viewSector = 'back';
+        if (ad < Math.PI * 0.35) viewSector = 'back';
+        else if (ad > Math.PI * 0.50) viewSector = 'front';
+        else viewSector = (yawDiff > 0 ? 'right' : 'left');
+
+        // Movement relative to camera (used for facing/flip decisions).
+        const camRightX = Math.cos(cam.yaw);
+        const camRightZ = -Math.sin(cam.yaw);
+        const moveRight = player.vel.x * camRightX + player.vel.z * camRightZ;
+        // moveForward positive = moving away from camera (same as cam forward).
+        const moveForward = moveForwardDot;
+
+        // When moving backward toward camera, show the face/front views.
+        if (movingBackward) {
+          if (Math.abs(moveRight) > 0.55) viewSector = moveRight > 0 ? 'right' : 'left';
+          else viewSector = 'front';
+        } else if (player.speed > 0.35 && moveForwardDot > 0.15) {
+          // Moving forward: keep back-oriented views.
+          if (viewSector === 'front') viewSector = 'back';
+        }
+        const frontView = viewSector === 'front';
+        const isRunningNow = player.grounded && player.speed > 0.45 && !hero.isLocked();
+        if (isRunningNow) audio.startRunLoop(); else audio.stopRunLoop();
+
+        hero.setVisible(invulnerable <= 0 || invulnerable > 1.2 || Math.sin(elapsed * 34) > -0.35);
+        hero.update(dt, {
+          speed: player.speed,
+          grounded: player.grounded,
+          vy: player.vel.y,
+          frontView,
+          viewSector,
+          moveRight,
+        }, camera);
       }
-
-      const yawDiff = Math.atan2(Math.sin(cam.yaw - player.heading), Math.cos(cam.yaw - player.heading));
-      const ad = Math.abs(yawDiff);
-      let viewSector = 'back';
-      if (ad < Math.PI * 0.35) viewSector = 'back';
-      else if (ad > Math.PI * 0.50) viewSector = 'front';
-      else viewSector = (yawDiff > 0 ? 'right' : 'left');
-
-      // Movement relative to camera (used for facing/flip decisions).
-      const camRightX = Math.cos(cam.yaw);
-      const camRightZ = -Math.sin(cam.yaw);
-      const moveRight = player.vel.x * camRightX + player.vel.z * camRightZ;
-      // moveForward positive = moving away from camera (same as cam forward).
-      const moveForward = moveForwardDot;
-
-      // When moving backward toward camera, show the face/front views.
-      if (movingBackward) {
-        if (Math.abs(moveRight) > 0.55) viewSector = moveRight > 0 ? 'right' : 'left';
-        else viewSector = 'front';
-      } else if (player.speed > 0.35 && moveForwardDot > 0.15) {
-        // Moving forward: keep back-oriented views.
-        if (viewSector === 'front') viewSector = 'back';
-      }
-      const frontView = viewSector === 'front';
-      const isRunningNow = player.grounded && player.speed > 0.45 && !hero.isLocked();
-      if (isRunningNow) audio.startRunLoop(); else audio.stopRunLoop();
-
-      hero.setVisible(invulnerable <= 0 || invulnerable > 1.2 || Math.sin(elapsed * 34) > -0.35);
-      hero.update(dt, {
-        speed: player.speed,
-        grounded: player.grounded,
-        vy: player.vel.y,
-        frontView,
-        viewSector,
-        moveRight,
-      }, camera);
       if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(Math.max(0, -player.pos.z), elapsed, dt, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
       else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed, dt, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
       else if (chapter === 'nile') { if (nileLevel) nileLevel.updateVisuals(elapsed); }

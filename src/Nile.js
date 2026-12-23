@@ -242,11 +242,11 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   shoreSand.rotation.x = -Math.PI / 2; shoreSand.position.set(0, 0.02, -780);
   root.add(shoreSand); mats.add(shoreSand.material); geos.add(shoreSand.geometry);
 
-  // Player boat: boat_01/boat_02 are already stern-to-camera with one oar
-  // in the water on each side, so no sprite rotation and no extra oars
-  // (rotating 180deg would flip the hull upside down, and separate oar
-  // sprites on top of the baked-in pair would show four oars).
-  const boat = makeSprite(first(boatTex, 0), [2.55, 2.55], { y: 0.42, renderOrder: 5 });
+  // Player boat: boat_08 is the top-down view with both oars baked in.
+  // Rotating 180 deg puts the pointed bow away from the camera (stern to camera)
+  // and shows the full wooden hull + seats above the water, like the reference.
+  const boat = makeSprite(first(boatTex, 7), [5.2, 5.2], { y: 1.05, renderOrder: 5 });
+  boat.mat.rotation = Math.PI;
   const oarL = makeSprite(first(oarTex, 0), [1.9, 1.9], { y: 0.3, z: 0.35, renderOrder: 4 });
   const oarR = makeSprite(first(oarTex, 0), [1.9, 1.9], { y: 0.3, z: 0.35, renderOrder: 4 });
   oarL.sp.visible = false;
@@ -367,14 +367,11 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     if (distance >= 710) { distance = 710; docked = true; }
     playerPos.set(laneX, hopY, -distance);
 
-    // Boat pose: alternating rowing / tilt / splash frames from boat16 & oars.
+    // Boat pose: top-down stern-to-camera hull with gentle rowing roll and bob.
     rowPhase += dt * (slowT > 0 ? 5 : 9);
-    // Alternate only the two matching stern-view frames (boat_01/boat_02);
-    // other boat16 frames are side/top views and would flicker the angle.
-    const rowFrame = Math.sin(rowPhase * 1.55) > 0 ? 0 : 1;
-    boat.mat.map = first(boatTex, rowFrame) || first(boatTex, 0);
-    boat.mat.rotation = tilt * 0.16 + Math.sin(time * 3.2) * 0.02;
-    boat.sp.position.set(laneX + (shakeT > 0 ? Math.sin(time * 45) * 0.14 : 0), 0.42 + hopY + Math.sin(time * 2.6) * 0.05, -distance + 0.55);
+    boat.mat.map = first(boatTex, 7) || first(boatTex, 0);
+    boat.mat.rotation = Math.PI + tilt * 0.18 + Math.sin(rowPhase * 1.55) * 0.035;
+    boat.sp.position.set(laneX + (shakeT > 0 ? Math.sin(time * 45) * 0.14 : 0), 1.05 + hopY + Math.sin(time * 2.6) * 0.05, -distance + 0.4);
     // Alternating rowing: left oar dips while right lifts, and vice versa.
     const rowSin = Math.sin(rowPhase * 1.55);
     const dipL = Math.max(0, rowSin), dipR = Math.max(0, -rowSin);
@@ -490,7 +487,7 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
 
     if (docked) {
       finished = true;
-      boat.sp.position.set(0, 0.35, -712);
+      boat.sp.position.set(0, 1.05, -712);
       oarL.sp.visible = false; oarR.sp.visible = false;
       wake.sp.visible = false;
     }
