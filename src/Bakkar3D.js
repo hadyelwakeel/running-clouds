@@ -181,3 +181,32 @@ export function createBoatMesh() {
 }
 
 export function hasBakkarAssets() { return !!cache; }
+
+// --- Magnific textured Bakkar Run GLB (used in all running maps, NOT Nile) ---
+let runCache = null;
+export async function loadBakkarMagnificRun(baseUrl = '/assets/') {
+  if (runCache) return runCache;
+  const gltf = await new GLTFLoader().loadAsync(baseUrl + 'Bakkar_Magnific_Run_FBX.glb');
+  // Keep the model's own baked texture/colours intact.
+  gltf.scene.traverse((o) => { if (o.isMesh && o.material) o.material.side = T.DoubleSide; });
+  runCache = { scene: gltf.scene, animations: gltf.animations };
+  return runCache;
+}
+
+export function createBakkarMagnificInstance() {
+  if (!runCache) return null;
+  const group = cloneSkinned(runCache.scene);
+  const mixer = new T.AnimationMixer(group);
+  const bones = {}, defaults = {};
+  group.traverse((o) => {
+    if (o.isBone) {
+      bones[o.name] = o;
+      defaults[o.name] = { x: o.rotation.x, y: o.rotation.y, z: o.rotation.z };
+    }
+  });
+  const actions = {};
+  for (const clip of runCache.animations) actions[clip.name] = mixer.clipAction(clip);
+  // Model height is 1.7 with feet at y=0; match the 2.05 hero display height.
+  group.scale.setScalar(2.05 / 1.7);
+  return { group, mixer, bones, defaults, actions };
+}

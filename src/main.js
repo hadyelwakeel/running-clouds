@@ -896,6 +896,7 @@ let chapterSwitchToken = 0;
     if (gizaMoteGroup) gizaMoteGroup.visible = isGiza;
     if (rashida && rashida.mesh) rashida.mesh.visible = !isNile;
     hero.group.scale.setScalar(1);
+    hero.setNileMode(isNile);
     if (!isAswan && !isGiza && !isNile) {
       scene.background = new THREE.Color(0x9ac6ff);
       scene.fog = new THREE.FogExp2(0xbfd9ff, 0.0062);
