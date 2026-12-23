@@ -40,7 +40,7 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   };
   const [
     boatTex, oarTex, waterTex, fishTex, palmTex,
-    feluccaTex, crocTex, refTex,
+    feluccaTex, crocTex, refTex, rowTex,
   ] = await Promise.all([
     loadSet('boat16', 'boat_', 16),
     loadSet('oars', 'oar_', 8),
@@ -50,12 +50,13 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     loadSet('felucca', 'felucca_', 16),
     loadSet('crocodile', 'crocodile_', 20),
     loadTex(baseUrl + 'map-original-from-video.png'),
+    loadSet('bakkar-rowing', 'bakkar_row_', 16),
   ]);
   const first = (arr, idx = 0) => arr[idx] || arr.find(Boolean) || null;
   const mats = new Set(), geos = new Set(), textures = new Set();
   const trackTex = (t) => { if (t) textures.add(t); return t; };
   [...boatTex, ...oarTex, ...waterTex, ...fishTex, ...palmTex,
-   ...feluccaTex, ...crocTex, refTex].forEach(trackTex);
+   ...feluccaTex, ...crocTex, refTex, ...rowTex].forEach(trackTex);
 
   const root = new T.Group();
   const old = [scene.background, scene.fog];
@@ -242,15 +243,31 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   shoreSand.rotation.x = -Math.PI / 2; shoreSand.position.set(0, 0.02, -780);
   root.add(shoreSand); mats.add(shoreSand.material); geos.add(shoreSand.geometry);
 
-  // Player boat: boat_08 is the top-down view with both oars baked in.
-  // Rotating 180 deg puts the pointed bow away from the camera (stern to camera)
-  // and shows the full wooden hull + seats above the water, like the reference.
-  const boat = makeSprite(first(boatTex, 7), [5.2, 5.2], { y: 1.05, renderOrder: 5 });
+  // Bakkar's 16 isolated rowing frames already contain the seated boy, the
+  // wooden hull and BOTH oars, so no separate boat/oar sprites are drawn for him.
+  // In bakkar_row_01..04 the hull bottom sits at ~0.947 of the canvas height;
+  // anchoring that bottom just above y=0 puts the waterline at the outer hull.
+  const COMPO_SCALE = 4.6, COMPO_BOTTOM = 0.447;
+  const compo = makeSprite(first(rowTex, 0), [COMPO_SCALE, COMPO_SCALE], { y: 0.06 + COMPO_BOTTOM * COMPO_SCALE, renderOrder: 11 });
+
+  // For the other playable heroes (Sofi, Bobo): boat_01/02 rotated 180 deg so
+  // the stern faces the camera, with the generic hero billboard seated inside.
+  // Boat renderOrder 12 > hero 10 lets the hull naturally hide the legs, so
+  // only the upper body shows above the gunwale and nothing dips into the water.
+  const BOAT_SCALE = 5.0, BOAT_BOTTOM = 0.38;
+  const boat = makeSprite(first(boatTex, 0), [BOAT_SCALE, BOAT_SCALE], { y: 0.06 + BOAT_BOTTOM * BOAT_SCALE, renderOrder: 12 });
   boat.mat.rotation = Math.PI;
-  const oarL = makeSprite(first(oarTex, 0), [1.9, 1.9], { y: 0.3, z: 0.35, renderOrder: 4 });
-  const oarR = makeSprite(first(oarTex, 0), [1.9, 1.9], { y: 0.3, z: 0.35, renderOrder: 4 });
+  const oarL = makeSprite(first(oarTex, 0), [1.9, 1.9], { renderOrder: 4 });
+  const oarR = makeSprite(first(oarTex, 0), [1.9, 1.9], { renderOrder: 4 });
   oarL.sp.visible = false;
   oarR.sp.visible = false;
+
+  // Foam + small whirlpool where each oar blade dips into the water.
+  const bladeL = makeSprite(first(waterTex, 1), [1.4, 1.4], { y: 0.1, renderOrder: 7 });
+  const bladeR = makeSprite(first(waterTex, 1), [1.4, 1.4], { y: 0.1, renderOrder: 7 });
+  const swirlL = makeSprite(first(waterTex, 0), [1.2, 1.2], { y: 0.09, renderOrder: 6 });
+  const swirlR = makeSprite(first(waterTex, 0), [1.2, 1.2], { y: 0.09, renderOrder: 6 });
+
   const wake = makeSprite(first(waterTex, 2), [3.4, 2.2], { y: 0.12, z: 1.7, renderOrder: 3 });
   const splash = makeSprite(first(waterTex, 5), [2.6, 2.6], { y: 0.2, z: 1.2, renderOrder: 6 });
   splash.sp.visible = false;
@@ -303,13 +320,16 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   let laneIndex = 1, laneX = lanes[1], hopY = 0, hopVel = 0, tilt = 0;
   let distance = 0, speed = profile.speed, slowT = 0, shakeT = 0, laneCooldown = 0;
   let monsterState = 'idle', monsterT = 0, monsterLane = 1, monsterD = 0, monsterHit = false, nextMonster = 4.5;
-  let score = 0, finished = false, docked = false, splashT = 0, rowPhase = 0;
+  let score = 0, finished = false, docked = false, splashT = 0, rowPhase = 0, strokePhase = 0;
+  let heroId = opts.heroId || 'bakkar';
   const playerPos = new T.Vector3(0, 0, 0);
 
   function setDifficulty(d) {
     if (!DIFF[d] || d === diffKey) return;
     diffKey = d; profile = DIFF[d];
   }
+  function setHero(id) { heroId = id || 'bakkar'; }
+  const usesRowingFrames = () => heroId === 'bakkar' && !!first(rowTex, 0);
 
   function spawnMonster() {
     monsterState = 'warn'; monsterT = 0; monsterHit = false;
@@ -326,9 +346,13 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     laneIndex = 1; laneX = lanes[1]; hopY = 0; hopVel = 0; tilt = 0;
     distance = 0; speed = profile.speed; slowT = 0; shakeT = 0; laneCooldown = 0;
     monsterState = 'idle'; monsterT = 0; monsterHit = false; nextMonster = 4.5;
-    score = 0; finished = false; docked = false; splashT = 0;
+    score = 0; finished = false; docked = false; splashT = 0; strokePhase = 0; rowPhase = 0;
     monster.sp.visible = false; warnWhirl.sp.visible = false; warnBubbles.sp.visible = false;
     chaser.sp.visible = false; splash.sp.visible = false;
+    compo.sp.visible = usesRowingFrames();
+    boat.sp.visible = !usesRowingFrames();
+    bladeL.sp.visible = false; bladeR.sp.visible = false;
+    swirlL.sp.visible = false; swirlR.sp.visible = false;
     for (let i = 0; i < coinMeshes.length; i++) coinMeshes[i].visible = true;
     for (const r of riverRocks) r.hit = false;
     playerPos.set(0, 0, 0);
@@ -362,27 +386,56 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
       if (hopY <= 0) { hopY = 0; hopVel = 0; splashT = 0.5; }
     }
 
+    // Rowing cadence scales with boat speed; each stroke pull surges the hull.
+    strokePhase += dt * Math.max(2.5, profile.speed * 0.72);
+    rowPhase += dt * Math.max(3, profile.speed * 0.62);
+    const stroke = Math.sin(strokePhase);
+    const pull = Math.max(0, stroke);
+    const bob = Math.sin(time * 3.1 + strokePhase * 0.5) * 0.045 + pull * 0.035;
+    const lean = tilt * 0.18 + stroke * 0.028;
     speed = profile.speed * (slowT > 0 ? 0.55 : 1);
-    if (distance < 710) distance += speed * dt;
+    if (distance < 710) distance += (speed + pull * 0.55) * dt;
     if (distance >= 710) { distance = 710; docked = true; }
     playerPos.set(laneX, hopY, -distance);
+    const shakeX = shakeT > 0 ? Math.sin(time * 45) * 0.14 : 0;
 
-    // Boat pose: top-down stern-to-camera hull with gentle rowing roll and bob.
-    rowPhase += dt * (slowT > 0 ? 5 : 9);
-    boat.mat.map = first(boatTex, 7) || first(boatTex, 0);
-    boat.mat.rotation = Math.PI + tilt * 0.18 + Math.sin(rowPhase * 1.55) * 0.035;
-    boat.sp.position.set(laneX + (shakeT > 0 ? Math.sin(time * 45) * 0.14 : 0), 1.05 + hopY + Math.sin(time * 2.6) * 0.05, -distance + 0.4);
-    // Alternating rowing: left oar dips while right lifts, and vice versa.
-    const rowSin = Math.sin(rowPhase * 1.55);
-    const dipL = Math.max(0, rowSin), dipR = Math.max(0, -rowSin);
-    oarL.sp.position.set(laneX - 1.35, 0.42 + hopY - dipL * 0.34, -distance + 0.85 + rowSin * 0.22);
-    oarR.sp.position.set(laneX + 1.35, 0.42 + hopY - dipR * 0.34, -distance + 0.85 - rowSin * 0.22);
-    oarL.mat.rotation = -0.55 - dipL * 0.5;
-    oarR.mat.rotation = 0.55 + dipR * 0.5;
-    oarL.mat.map = first(oarTex, dipL > 0.55 ? 6 : 0);
-    oarR.mat.map = first(oarTex, dipR > 0.55 ? 6 : 0);
+    const useRows = usesRowingFrames();
+    compo.sp.visible = useRows && !docked;
+    boat.sp.visible = !useRows && !docked;
+    if (useRows) {
+      // Bakkar's rowing frames include the boy, hull and both oars; 01-04 loop
+      // back-to-camera with a smooth pull/recovery cadence.
+      const frame = ((Math.floor((strokePhase / (Math.PI * 2)) * 4) % 4) + 4) % 4;
+      compo.mat.map = first(rowTex, frame) || first(rowTex, 0);
+      compo.mat.rotation = lean;
+      compo.sp.position.set(laneX + shakeX, 0.06 + COMPO_BOTTOM * COMPO_SCALE + hopY + bob, -distance + 0.4);
+    } else {
+      // Other heroes: stern-to-camera hull (rotated 180 deg) drawn over the
+      // seated hero billboard so only the upper body shows above the gunwale.
+      const frame = stroke > 0 ? 0 : 1;
+      boat.mat.map = first(boatTex, frame) || first(boatTex, 0);
+      boat.mat.rotation = Math.PI + lean;
+      boat.sp.position.set(laneX + shakeX, 0.06 + BOAT_BOTTOM * BOAT_SCALE + hopY + bob, -distance + 0.4);
+    }
+
+    // Oar blades dip into the water on the pull, leaving foam + a small whirlpool.
+    const bladeX = useRows ? 1.95 : 1.75;
+    for (const side of [-1, 1]) {
+      const foam = side < 0 ? bladeL : bladeR;
+      const swirl = side < 0 ? swirlL : swirlR;
+      foam.sp.visible = pull > 0.18 && !docked;
+      swirl.sp.visible = pull > 0.18 && !docked;
+      foam.sp.position.set(laneX + side * bladeX, 0.1 + hopY * 0.25, -distance + 1.05 - pull * 0.35);
+      swirl.sp.position.set(laneX + side * bladeX, 0.08, -distance + 1.0 - pull * 0.3);
+      const s = 0.8 + pull * 1.2;
+      foam.sp.scale.set(s, s, 1);
+      swirl.sp.scale.set(s * 0.75, s * 0.75, 1);
+      foam.mat.map = first(waterTex, pull > 0.6 ? 5 : 1);
+      swirl.mat.map = first(waterTex, pull > 0.5 ? 0 : 6);
+    }
+
     wake.sp.position.set(laneX, 0.12, -distance + 2.2);
-    wake.sp.scale.set(3.2 + Math.sin(time * 8) * 0.35, 2.1 + Math.sin(time * 6) * 0.25, 1);
+    wake.sp.scale.set(3.2 + pull * 0.55 + Math.sin(time * 8) * 0.25, 2.1 + pull * 0.35, 1);
     wake.mat.map = first(waterTex, 2 + (Math.floor(time * 8) % 3));
     splashT = Math.max(0, splashT - dt);
     splash.sp.visible = splashT > 0;
@@ -487,8 +540,10 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
 
     if (docked) {
       finished = true;
-      boat.sp.position.set(0, 1.05, -712);
-      oarL.sp.visible = false; oarR.sp.visible = false;
+      compo.sp.visible = false;
+      boat.sp.visible = false;
+      bladeL.sp.visible = false; bladeR.sp.visible = false;
+      swirlL.sp.visible = false; swirlR.sp.visible = false;
       wake.sp.visible = false;
     }
 
@@ -509,7 +564,10 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
 
   reset();
   return {
-    root, coins, length, playerPos, stepBoat, updateVisuals, reset, dispose, setDifficulty,
+    root, coins, length, playerPos, stepBoat, updateVisuals, reset, dispose, setDifficulty, setHero,
+    usesRowingFrames,
+    // World Y of the boat floor / gunwale for seating non-row heroes above water.
+    heroSeatY: 0.06 + BOAT_BOTTOM * BOAT_SCALE - BOAT_SCALE * 0.22,
     get score() { return score; },
     get distance() { return distance; },
     get laneIndex() { return laneIndex; },

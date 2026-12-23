@@ -516,6 +516,7 @@ let chapterSwitchToken = 0;
     storageSet(STORAGE_HERO, id);
     syncHeroCards();
     hero.setHero(id);
+    if (nileLevel && nileLevel.setHero) nileLevel.setHero(id);
     // Rashida only walks with Bakkar.
     const goatOn = id === 'bakkar';
     rashida.mesh.visible = goatOn;
@@ -750,9 +751,11 @@ let chapterSwitchToken = 0;
       checkpoint.islandIndex = 0;
       checkpoint.x = 0; checkpoint.z = 0; checkpoint.y = 0;
       nileLaneLatch = 0; nileJumpLatch = false;
-      hero.group.position.set(0, 0.5, 0.6);
+      hero.group.position.set(0, 1.15, 0.45);
       hero.group.rotation.y = 0;
-      hero.setVisible(true);
+      hero.group.rotation.z = 0;
+      hero.setVisible(!(nileLevel && nileLevel.usesRowingFrames()));
+      hero.group.scale.setScalar(nileLevel && nileLevel.usesRowingFrames() ? 1 : 0.62);
       hero.reset();
       hero.play('idle', { force: true });
       applyChapterVisuals();
@@ -892,7 +895,7 @@ let chapterSwitchToken = 0;
     if (aswanMoteGroup) aswanMoteGroup.visible = isAswan;
     if (gizaMoteGroup) gizaMoteGroup.visible = isGiza;
     if (rashida && rashida.mesh) rashida.mesh.visible = !isNile;
-    hero.group.scale.setScalar(isNile ? 0.45 : 1);
+    hero.group.scale.setScalar(1);
     if (!isAswan && !isGiza && !isNile) {
       scene.background = new THREE.Color(0x9ac6ff);
       scene.fog = new THREE.FogExp2(0xbfd9ff, 0.0062);
@@ -976,7 +979,7 @@ let chapterSwitchToken = 0;
     if (nileLevel) { applyChapterVisuals(); return true; }
     try {
       showToast('Loading Nile River...', 'gold', 1200);
-      const level = await Nile.createNile(scene, import.meta.env.BASE_URL + 'assets/', { difficulty });
+      const level = await Nile.createNile(scene, import.meta.env.BASE_URL + 'assets/', { difficulty, heroId: selectedHero });
       if (token !== nileLoadToken) { try { level.dispose(); } catch {} return false; }
       if (chapter !== 'nile') { try { level.dispose(); } catch {} return false; }
       nileLevel = level;
@@ -1864,20 +1867,29 @@ let chapterSwitchToken = 0;
       showToast(`River monster hit! ${player.hp} heart${player.hp === 1 ? '' : 's'} left`, 'bad', 1800);
     }
 
-    // Player sits inside the boat, back to camera, throughout the river.
+    // Player rows inside the boat, back to camera, throughout the river.
     if (!ev.finished) {
-      if (!hero.isLocked() && hero.mode !== 'idle') hero.play('idle', { force: true });
-      hero.setVisible(invulnerable <= 0 || invulnerable > 1.2 || Math.sin(elapsed * 34) > -0.35);
-      hero.group.scale.setScalar(0.45);
-      hero.group.position.set(player.pos.x, 0.85 + player.pos.y, player.pos.z + 0.5);
-      hero.group.rotation.y = 0;
-      hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: false, viewSector: 'back', moveRight: 0 }, camera);
+      if (nileLevel.usesRowingFrames()) {
+        // Bakkar's 16 rowing frames already include him, the hull and both oars.
+        hero.setVisible(false);
+      } else {
+        // Other heroes: only the upper body shows above the boat gunwale
+        // (boat renderOrder 12 hides the legs); hands rest on the oar handles.
+        if (!hero.isLocked() && hero.mode !== 'idle') hero.play('idle', { force: true });
+        hero.setVisible(invulnerable <= 0 || invulnerable > 1.2 || Math.sin(elapsed * 34) > -0.35);
+        hero.group.scale.setScalar(0.62);
+        hero.group.position.set(player.pos.x, 1.15 + player.pos.y, player.pos.z + 0.45);
+        hero.group.rotation.y = 0;
+        hero.group.rotation.z = Math.sin(elapsed * 4.5) * 0.025;
+        hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: false, viewSector: 'back', moveRight: 0 }, camera);
+      }
     } else {
       // Moored at the shore: the player steps onto the wooden dock.
       hero.setVisible(true);
       hero.group.scale.setScalar(1);
       hero.group.position.set(0, 0.2, -716);
       hero.group.rotation.y = 0;
+      hero.group.rotation.z = 0;
       hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: true, viewSector: 'front', moveRight: 0 }, camera);
       triggerWin();
     }
