@@ -33,6 +33,14 @@ const STORAGE_GIZA_BEST_MOTES = 'rc_giza_best_motes_v1';
 const STORAGE_NILE_BEST = 'rc_nile_best_distance_v1';
 const STORAGE_NILE_BEST_MOTES = 'rc_nile_best_motes_v1';
 
+// Labels for the top bar and the distance panel, per chapter actually being played.
+const CHAPTER_META = {
+  skyway: { bar: 'Chapter I · The Skyway', mission: 'Skyway ascent' },
+  aswan: { bar: 'Chapter II · Aswan', mission: 'Aswan islands' },
+  cairo: { bar: 'Chapter III · Giza', mission: 'Giza plateau' },
+  nile: { bar: 'Chapter IV · Nile River', mission: 'Nile river run' },
+};
+
 // Per-map background music (swap this per map/theme).
 const MAP_MUSIC_SRC = '/audio/map1-funny.mp3';
 const MAP_MUSIC_VOLUME = 0.28;
@@ -674,6 +682,11 @@ let chapterSwitchToken = 0;
     if (ui.moteTotal) ui.moteTotal.textContent = `/ ${chapterTotalMotes()}`;
     const motesLabel = document.querySelector('.motes-card .hud-label');
     if (motesLabel) motesLabel.textContent = chapter === 'nile' ? 'Gold coins' : 'Sun motes';
+    const chapterMeta = CHAPTER_META[chapter] || CHAPTER_META.skyway;
+    const brandSub = document.querySelector('#topbar .brand-sub');
+    if (brandSub) brandSub.textContent = chapterMeta.bar;
+    const missionLabel = document.querySelector('.mission .hud-label');
+    if (missionLabel) missionLabel.innerHTML = `<span class="pulse-dot"></span> ${chapterMeta.mission}`;
     refreshBestBadge();
   }
 

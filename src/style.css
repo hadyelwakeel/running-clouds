@@ -2164,3 +2164,81 @@ body.is-touch .menu-rotate{ display:inline-flex; }
   .hero-start-side{ min-width:0; width:100%; }
   .hero-start-side .start-game-btn{ min-height:52px; }
 }
+
+/* ————————————————————— Portrait phone menu pass (Dec 23 2026) ————————————————————— */
+
+/* The start screen scrolls under the fixed top bar. On phones the bar gets its
+   own backdrop so scrolled menu text never collides with the brand. */
+@media (max-width: 760px) {
+  #topbar {
+    padding-bottom: 26px;
+    background: linear-gradient(180deg, #060d1c 0, #060d1c 58px, rgba(6, 13, 28, 0.88) 68px, rgba(6, 13, 28, 0) 100%);
+  }
+
+  /* No scrollbar riding over the cards on the phone. */
+  .screen-start {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    padding-left: calc(20px + var(--safe-left));
+    padding-right: calc(20px + var(--safe-right));
+  }
+  .screen-start::-webkit-scrollbar { width: 0; height: 0; display: none; }
+
+  .hero-cards,
+  .chapter-cards { gap: 12px; }
+}
+
+/* The rotate hint belongs in the menu flow, not floating over a card. */
+@media (max-width: 900px) {
+  .menu-rotate {
+    position: static;
+    right: auto;
+    bottom: auto;
+    z-index: auto;
+    height: 42px;
+    padding: 0 18px;
+    font-size: 12.5px;
+    box-shadow: none;
+  }
+}
+
+@media (max-width: 560px) {
+  /* Order: title, lede, rotate hint + personal best, runners, start, chapters. */
+  .start-content { display: flex; flex-direction: column; }
+  .start-content > .start-actions {
+    order: 1;
+    align-items: center;
+    gap: 10px 16px;
+    margin: 0 0 24px;
+  }
+  .start-content > .hero-select { order: 2; }
+  .start-content > .chapter-select { order: 3; }
+  .start-content > .control-hints { order: 4; }
+  .start-actions .best-badge { margin-left: auto; text-align: right; }
+
+  /* Chapter cards: art + text on one line, the unlock state on its own line. */
+  .chapter-card {
+    display: grid;
+    grid-template-columns: 60px minmax(0, 1fr);
+    grid-template-areas: 'art meta' 'state state';
+    align-items: center;
+    column-gap: 12px;
+    row-gap: 9px;
+    min-height: 0;
+    padding: 12px 14px;
+  }
+  .chapter-card-art { grid-area: art; width: 60px; min-width: 60px; height: 60px; border-radius: 14px; }
+  .chapter-card-meta { grid-area: meta; gap: 2px; }
+  .chapter-card-kicker { font-size: 8.5px; letter-spacing: 0.14em; }
+  .chapter-card-name { font-size: 23px; line-height: 1.02; }
+  .chapter-card-tag { font-size: 8.5px; letter-spacing: 0.07em; line-height: 1.35; }
+  .chapter-card-state {
+    grid-area: state;
+    justify-self: start;
+    margin: 0;
+    padding: 5px 10px;
+    font-size: 8px;
+    letter-spacing: 0.09em;
+  }
+  .chapter-card.locked::after { display: none; }
+}
