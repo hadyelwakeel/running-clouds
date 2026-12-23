@@ -387,11 +387,11 @@ export function createHero(initialId = 'girl') {
         const find = (...names) => names.map((n) => b[n]).find(Boolean);
         const LA = find('LeftArm', 'mixamorig:LeftArm'), RA = find('RightArm', 'mixamorig:RightArm');
         const LF = find('LeftForeArm', 'mixamorig:LeftForeArm'), RF = find('RightForeArm', 'mixamorig:RightForeArm');
-        // Arms relaxed down at the sides.
-        if (LA) { LA.rotation.z = 1.0; LA.rotation.x = 0.1; }
-        if (RA) { RA.rotation.z = -1.0; RA.rotation.x = 0.1; }
-        if (LF) LF.rotation.x = 0.08;
-        if (RF) RF.rotation.x = 0.08;
+        // Arms hanging down at the sides (natural stand pose).
+        if (LA) { LA.rotation.z = 1.35; LA.rotation.x = 0.12; }
+        if (RA) { RA.rotation.z = -1.35; RA.rotation.x = 0.12; }
+        if (LF) { LF.rotation.x = 0.06; LF.rotation.z = 0.0; }
+        if (RF) { RF.rotation.x = 0.06; RF.rotation.z = 0.0; }
       } else {
         const b = resetToStand();
         const d = bakkarRun3d.defaults;
