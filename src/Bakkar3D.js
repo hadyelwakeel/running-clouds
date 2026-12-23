@@ -182,11 +182,11 @@ export function createBoatMesh() {
 
 export function hasBakkarAssets() { return !!cache; }
 
-// --- Magnific textured Bakkar Run GLB (used in all running maps, NOT Nile) ---
+// --- Magnific textured Bakkar GLB (Run/Idle/Jump/Hit) for all running maps, NOT Nile ---
 let runCache = null;
 export async function loadBakkarMagnificRun(baseUrl = '/assets/') {
   if (runCache) return runCache;
-  const gltf = await new GLTFLoader().loadAsync(baseUrl + 'Bakkar_Magnific_Run_FBX.glb');
+  const gltf = await new GLTFLoader().loadAsync(baseUrl + 'Bakkar_Magnific_Run_Idle_Jump_Hit.glb');
   // Keep the model's own baked texture/colours intact.
   gltf.scene.traverse((o) => { if (o.isMesh && o.material) o.material.side = T.DoubleSide; });
   runCache = { scene: gltf.scene, animations: gltf.animations };

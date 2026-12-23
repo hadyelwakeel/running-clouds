@@ -149,6 +149,7 @@ export function createHero(initialId = 'girl') {
   let bakkarRun3d = null;
   let bakkarRunLoading = false;
   let nileMode = false;
+  let last3dMode = '';
 
   function textureKey(id, state) {
     return `${id}:${state}`;
@@ -339,11 +340,12 @@ export function createHero(initialId = 'girl') {
       }
     }
 
-    // Magnific textured Bakkar Run GLB for every state in running maps (not Nile),
-    // so he never reverts to a 2D previous-character sprite on jump/hit/win.
+    // Magnific textured Bakkar GLB (Run/Idle/Jump/Hit) for every state in running
+    // maps (not Nile), so he never reverts to a 2D previous-character sprite.
     const useBakkar3D = !!(bakkarRun3d && heroId === 'bakkar' && !nileMode);
     if (bakkarRun3d) bakkarRun3d.group.visible = useBakkar3D && visible;
     mesh.visible = visible && !useBakkar3D;
+    if (!useBakkar3D) last3dMode = '';
     if (useBakkar3D) {
       if (locked) {
         animTime += dt;
@@ -362,60 +364,78 @@ export function createHero(initialId = 'girl') {
           gb.rotation.y = state.frontView ? Math.atan2(_camDir.x, _camDir.z) : Math.atan2(-_camDir.x, -_camDir.z);
         }
       }
-      gb.position.y = 0; // feet anchored to the ground
-      const run = bakkarRun3d.actions.Run;
-      const resetToStand = () => {
-        if (run) run.stop();
-        bakkarRun3d.mixer.update(0);
-        const b = bakkarRun3d.bones, d = bakkarRun3d.defaults;
-        for (const name in d) {
-          const bone = b[name];
-          if (bone) bone.rotation.set(d[name].x, d[name].y, d[name].z);
-        }
-        return bakkarRun3d.bones;
+      gb.position.y = 0; // feet anchored to the ground (physics moves root)
+
+      const acts = bakkarRun3d.actions;
+      const run = acts.Run, idle = acts.Idle, jump = acts.Jump, hit = acts.Hit;
+      const stopOthers = (keep) => {
+        for (const k in acts) { const a = acts[k]; if (a && a !== keep) a.stop(); }
       };
+      const playLoop = (a, timeScale = 1) => {
+        if (!a) return false;
+        stopOthers(a);
+        if (!a.isRunning()) a.reset().play();
+        a.setLoop(THREE.LoopRepeat);
+        a.clampWhenFinished = false;
+        a.timeScale = timeScale;
+        return true;
+      };
+      const playOnce = (a, timeScale = 1, restart = false) => {
+        if (!a) return false;
+        stopOthers(a);
+        if (restart || !a.isRunning()) a.reset().play();
+        a.setLoop(THREE.LoopOnce, 1);
+        a.clampWhenFinished = true;
+        a.timeScale = timeScale;
+        return true;
+      };
+
+      const modeChanged = mode !== last3dMode;
+      last3dMode = mode;
+
       if (mode === 'run') {
-        if (run) {
-          // Restart from the beginning when run starts again after idle/stop.
-          if (!run.isRunning()) run.reset().play();
-          run.timeScale = Math.max(0.35, Math.min(1.6, (state.speed || 0) / 7.8));
+        if (!playLoop(run, Math.max(0.35, Math.min(1.6, (state.speed || 0) / 7.8)))) {
+          bakkarRun3d.mixer.stopAllAction();
         }
         bakkarRun3d.mixer.update(dt);
       } else if (mode === 'idle') {
-        // Standing still: stop run animation and hold a natural rest pose.
-        const b = resetToStand();
+        if (!playLoop(idle, 1)) {
+          bakkarRun3d.mixer.stopAllAction();
+        }
+        bakkarRun3d.mixer.update(dt);
+      } else if (mode === 'jump') {
+        // Play Jump once; physics handles the actual lift/landing and main.js
+        // switches back to run/idle on landing.
+        if (!playOnce(jump, 1, modeChanged)) playLoop(run, 0.8);
+        bakkarRun3d.mixer.update(dt);
+      } else if (mode === 'collision') {
+        if (!playOnce(hit, 1, modeChanged)) {
+          bakkarRun3d.mixer.stopAllAction();
+          bakkarRun3d.mixer.update(0);
+          const b = bakkarRun3d.bones, d = bakkarRun3d.defaults;
+          for (const name in d) { const bone = b[name]; if (bone) bone.rotation.set(d[name].x, d[name].y, d[name].z); }
+        } else {
+          bakkarRun3d.mixer.update(dt);
+        }
+      } else if (mode === 'win' || mode === 'loss') {
+        // No dedicated clip; use Idle as a base and add a small pose offset.
+        if (!playLoop(idle, 1)) bakkarRun3d.mixer.stopAllAction();
+        bakkarRun3d.mixer.update(dt);
+        const b = bakkarRun3d.bones;
         const find = (...names) => names.map((n) => b[n]).find(Boolean);
         const LA = find('LeftArm', 'mixamorig:LeftArm'), RA = find('RightArm', 'mixamorig:RightArm');
-        const LF = find('LeftForeArm', 'mixamorig:LeftForeArm'), RF = find('RightForeArm', 'mixamorig:RightForeArm');
-        // Arms hanging down at the sides (natural stand pose).
-        if (LA) { LA.rotation.z = 1.35; LA.rotation.x = 0.12; }
-        if (RA) { RA.rotation.z = -1.35; RA.rotation.x = 0.12; }
-        if (LF) { LF.rotation.x = 0.06; LF.rotation.z = 0.0; }
-        if (RF) { RF.rotation.x = 0.06; RF.rotation.z = 0.0; }
-      } else {
-        const b = resetToStand();
-        const d = bakkarRun3d.defaults;
-        const find = (...names) => names.map((n) => b[n]).find(Boolean);
-        const LA = find('LeftArm', 'mixamorig:LeftArm'), RA = find('RightArm', 'mixamorig:RightArm');
-        const LF = find('LeftForeArm', 'mixamorig:LeftForeArm'), RF = find('RightForeArm', 'mixamorig:RightForeArm');
         const SP = find('Spine', 'mixamorig:Spine');
-        const UL = find('LeftUpLeg', 'mixamorig:LeftUpLeg'), UR = find('RightUpLeg', 'mixamorig:RightUpLeg');
-        if (mode === 'jump') {
-          if (LA) LA.rotation.z = 0.9; if (RA) RA.rotation.z = -0.9;
-          if (LF) LF.rotation.x = -0.35; if (RF) RF.rotation.x = -0.35;
-          if (SP) SP.rotation.x = state.vy > 0 ? -0.14 : 0.12;
-          if (UL) UL.rotation.x = -0.45; if (UR) UR.rotation.x = -0.3;
-        } else if (mode === 'collision') {
-          if (SP) SP.rotation.x = -0.45;
-          if (LA) LA.rotation.z = 1.0; if (RA) RA.rotation.z = -1.0;
-        } else if (mode === 'win') {
+        if (mode === 'win') {
           if (LA) { LA.rotation.z = 2.5; LA.rotation.x = -0.3; }
           if (RA) { RA.rotation.z = -2.5; RA.rotation.x = -0.3; }
           gb.position.y = Math.abs(Math.sin(animTime * 8)) * 0.12;
-        } else if (mode === 'loss') {
-          if (SP) SP.rotation.x = 0.65;
-          if (LA) LA.rotation.z = 0.25; if (RA) RA.rotation.z = -0.25;
+        } else {
+          if (SP) SP.rotation.x += 0.55;
+          if (LA) LA.rotation.z += 0.2; if (RA) RA.rotation.z -= 0.2;
         }
+      } else {
+        playLoop(idle, 1);
+        bakkarRun3d.mixer.update(dt);
       }
       return;
     }
