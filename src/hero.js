@@ -382,8 +382,16 @@ export function createHero(initialId = 'girl') {
         }
         bakkarRun3d.mixer.update(dt);
       } else if (mode === 'idle') {
-        // Standing still: stop run animation and hold the rest pose.
-        resetToStand();
+        // Standing still: stop run animation and hold a natural rest pose.
+        const b = resetToStand();
+        const find = (...names) => names.map((n) => b[n]).find(Boolean);
+        const LA = find('LeftArm', 'mixamorig:LeftArm'), RA = find('RightArm', 'mixamorig:RightArm');
+        const LF = find('LeftForeArm', 'mixamorig:LeftForeArm'), RF = find('RightForeArm', 'mixamorig:RightForeArm');
+        // Arms relaxed down at the sides.
+        if (LA) { LA.rotation.z = 0.35; LA.rotation.x = 0.08; }
+        if (RA) { RA.rotation.z = -0.35; RA.rotation.x = 0.08; }
+        if (LF) LF.rotation.x = 0.05;
+        if (RF) RF.rotation.x = 0.05;
       } else {
         const b = resetToStand();
         const d = bakkarRun3d.defaults;
