@@ -33,6 +33,8 @@ const STORAGE_GIZA_BEST = 'rc_giza_best_distance_v1';
 const STORAGE_GIZA_BEST_MOTES = 'rc_giza_best_motes_v1';
 const STORAGE_NILE_BEST = 'rc_nile_best_distance_v1';
 const STORAGE_NILE_BEST_MOTES = 'rc_nile_best_motes_v1';
+const STORAGE_MUIZZ_BEST = 'rc_muizz_best_distance_v1';
+const STORAGE_MUIZZ_BEST_MOTES = 'rc_muizz_best_motes_v1';
 
 // Labels for the top bar and the distance panel, per chapter actually being played.
 const CHAPTER_META = {
@@ -40,7 +42,8 @@ const CHAPTER_META = {
   aswan: { bar: 'Chapter II · Aswan', mission: 'Aswan islands' },
   cairo: { bar: 'Chapter III · Giza', mission: 'Giza plateau' },
   nile: { bar: 'Chapter IV · Nile River', mission: 'Nile river run' },
-};
+    muizz: { bar: 'Chapter V - Al-Muizz Street', mission: 'Al-Muizz run' },
+  };
 
 // Per-map background music (swap this per map/theme).
 const MAP_MUSIC_SRC = '/audio/map1-funny.mp3';
@@ -124,6 +127,7 @@ function boot() {
   const savedChapter = storageGet(STORAGE_CHAPTER, 'skyway');
   let chapter =
     savedChapter === 'nile' ? 'nile' :
+    savedChapter === 'muizz' ? 'muizz' :
     (savedChapter === 'cairo' && Giza.isCairoUnlocked()) ? 'cairo' :
     (savedChapter === 'aswan' && Aswan.isAswanUnlocked()) ? 'aswan' : 'skyway';
   {
@@ -346,6 +350,35 @@ let chapterSwitchToken = 0;
     }
   }
 
+  function collectMuizzMotesNear(px, py, pz) {
+    if (!muizzRun) return;
+    let got = 0;
+    for (let i = 0; i < Muizz.motes.length; i++) {
+      const mesh = muizzMoteMeshes[i];
+      if (!mesh || !mesh.visible) continue;
+      const m = Muizz.motes[i];
+      const dx = m.x - px;
+      const dy = (m.y + 0.2) - py;
+      const dz = m.z - pz;
+      if ((dx * dx + dy * dy + dz * dz) < (1.35 * 1.35)) {
+        if (muizzRun.collect(m.id)) {
+          mesh.visible = false;
+          muizzMotesCollected = muizzRun.score;
+          got++;
+          audio.collect();
+        }
+      }
+    }
+    if (got > 0) {
+      ui.moteNow.textContent = String(muizzMotesCollected);
+      ui.motesCard.classList.remove('pop');
+      void ui.motesCard.offsetWidth;
+      ui.motesCard.classList.add('pop');
+      if (muizzMotesCollected === Muizz.motes.length) showToast('All coins collected!', 'gold', 2200);
+      else showToast(`+${got} coin${got > 1 ? 's' : ''}`, 'gold', 900);
+    }
+  }
+
   function gizaGroundAt(x, z, margin = EDGE_MARGIN) {
     const d = -z;
     if (d < -20 || d > Giza.length + 20) return null;
@@ -507,6 +540,7 @@ let chapterSwitchToken = 0;
   syncChapterUi();
   applyChapterVisuals();
   if (chapter === 'aswan') { void loadAswanChapter().then((ok) => { if (ok) { resetRunState(); syncChapterUi(); } }); }
+  if (chapter === 'muizz') { void loadMuizzChapter().then((ok) => { if (ok) { resetRunState(); syncChapterUi(); } }); }
   ui.soundBtn.setAttribute('aria-label', audio.isMuted() ? 'Unmute sound' : 'Mute sound');
 
   function syncHeroCards() {
@@ -620,6 +654,7 @@ let chapterSwitchToken = 0;
 
   function bestKeysFor(ch) {
     if (ch === 'nile') return { d: STORAGE_NILE_BEST, m: STORAGE_NILE_BEST_MOTES };
+    if (ch === 'muizz') return { d: STORAGE_MUIZZ_BEST, m: STORAGE_MUIZZ_BEST_MOTES };
     if (ch === 'cairo') return { d: STORAGE_GIZA_BEST, m: STORAGE_GIZA_BEST_MOTES };
     if (ch === 'aswan') return { d: STORAGE_ASWAN_BEST, m: STORAGE_ASWAN_BEST_MOTES };
     return { d: STORAGE_BEST, m: STORAGE_BEST_MOTES };
@@ -791,6 +826,28 @@ let chapterSwitchToken = 0;
       hero.play('idle', { force: true });
       return;
     }
+    if (chapter === 'muizz') {
+      const sx = 0;
+      const sz = -1.2;
+      const sy = muizzLevel ? muizzLevel.groundAt(sx, sz) : 0.5;
+      player.pos.set(sx, sy, sz);
+      player.vel.set(0, 0, 0);
+      player.grounded = true;
+      player.heading = 0;
+      player.headingTarget = 0;
+      player.island = { index: 0, cx: 0, cz: sz, surfaceY: sy };
+      player.speed = 0;
+      player.landImpact = 0;
+      checkpoint.islandIndex = 0;
+      checkpoint.x = sx; checkpoint.z = sz; checkpoint.y = sy;
+      hero.group.position.copy(player.pos);
+      hero.group.rotation.y = 0;
+      hero.setVisible(true);
+      hero.reset();
+      hero.play('idle', { force: true });
+      applyChapterVisuals();
+      return;
+    }
 
     const y = islandSurfaceY(startIsland, 0, START_Z);
     player.pos.set(startIsland.cx, y, startIsland.cz + START_Z);
@@ -897,16 +954,19 @@ let chapterSwitchToken = 0;
     const isAswan = chapter === 'aswan' && !!aswanLevel;
     const isGiza = chapter === 'cairo' && !!gizaLevel;
     const isNile = chapter === 'nile' && !!nileLevel;
-    if (world.root) world.root.visible = !(isAswan || isGiza || isNile);
+    const isMuizz = chapter === 'muizz' && !!muizzLevel;
+    if (world.root) world.root.visible = !(isAswan || isGiza || isNile || isMuizz);
     if (aswanLevel && aswanLevel.root) aswanLevel.root.visible = isAswan;
     if (gizaLevel && gizaLevel.root) gizaLevel.root.visible = isGiza;
     if (nileLevel && nileLevel.root) nileLevel.root.visible = isNile;
+    if (muizzLevel && muizzLevel.root) muizzLevel.root.visible = isMuizz;
     if (aswanMoteGroup) aswanMoteGroup.visible = isAswan;
     if (gizaMoteGroup) gizaMoteGroup.visible = isGiza;
-    if (rashida && rashida.mesh) rashida.mesh.visible = !isNile;
+    if (muizzMoteGroup) muizzMoteGroup.visible = isMuizz;
+    if (rashida && rashida.mesh) rashida.mesh.visible = !(isNile || isMuizz);
     hero.group.scale.setScalar(1);
     hero.setNileMode(isNile);
-    if (!isAswan && !isGiza && !isNile) {
+    if (!isAswan && !isGiza && !isNile && !isMuizz) {
       scene.background = new THREE.Color(0x9ac6ff);
       scene.fog = new THREE.FogExp2(0xbfd9ff, 0.0062);
     }
@@ -983,7 +1043,7 @@ let chapterSwitchToken = 0;
     if (muizzLevel) { applyChapterVisuals(); return true; }
     try {
       showToast('Loading Al-Muizz Street...', 'gold', 1200);
-      const level = await Muizz.createMuizz(scene, import.meta.env.BASE_URL + 'assets/maps/Muizz_Street_Optimized.glb');
+      const level = await Muizz.createMuizz(scene, import.meta.env.BASE_URL + 'assets/Muizz_Street_Optimized.glb');
       if (token !== muizzLoadToken) { try { level.dispose(); } catch {} return false; }
       if (chapter !== 'muizz') { try { level.dispose(); } catch {} return false; }
       muizzLevel = level;
@@ -1083,10 +1143,15 @@ let chapterSwitchToken = 0;
       const ok = await loadNileChapter();
       if (token !== chapterSwitchToken) return false;
       if (!ok) return false;
+    } else if (chapter === 'muizz') {
+      const ok = await loadMuizzChapter();
+      if (token !== chapterSwitchToken) return false;
+      if (!ok) return false;
     } else {
       aswanLoadToken++; // invalidate stale loads
       gizaLoadToken++;
       nileLoadToken++;
+      muizzLoadToken++;
     }
     if (token !== chapterSwitchToken) return false;
     applyChapterVisuals();
@@ -1109,6 +1174,10 @@ let chapterSwitchToken = 0;
     }
     if (chapter === 'nile' && !nileLevel) {
       const ok = await loadNileChapter();
+      if (!ok) return;
+    }
+    if (chapter === 'muizz' && !muizzLevel) {
+      const ok = await loadMuizzChapter();
       if (!ok) return;
     }
     setScreen(ui.settingsScreen, false);
@@ -1990,30 +2059,55 @@ let chapterSwitchToken = 0;
       startJump();
     }
 
-    // ——— Grounded movement ———
+    // --- Grounded movement ---
     if (player.grounded) {
       const nx = player.pos.x + player.vel.x * dt;
       const nz = player.pos.z + player.vel.z * dt;
-      const ground = (chapter === 'muizz' && muizzLevel) ? { ok: Math.abs(nx) <= 2.8 && nz <= 2 && nz >= -58, y: muizzLevel.groundAt(nx,nz), surfaceY: muizzLevel.groundAt(nx,nz) } : (chapter === 'cairo') ? gizaGroundAt(nx, nz, EDGE_MARGIN) : (chapter === 'aswan') ? aswanGroundAt(nx, nz, EDGE_MARGIN) : sampleGround(world.islands, nx, nz, EDGE_MARGIN);
-      if (ground) {
-        const stepUp = ground.y - player.pos.y;
-        if (stepUp > 0.68) {
-          // A cliff wall: stop instead of teleporting up it.
-          player.vel.x *= 0.3;
-          player.vel.z *= 0.3;
+      if (chapter === 'muizz' && muizzLevel) {
+        // Free movement inside the street with simple stall/building blockers.
+        const clampX = (v) => Math.max(-2.6, Math.min(2.6, v));
+        const clampZ = (v) => Math.max(-56.2, Math.min(1.2, v));
+        let tx = clampX(nx);
+        let tz = clampZ(nz);
+        if (muizzLevel.collide(tx, tz, 0.34)) {
+          // Axis-separated slide so the player can move along walls/stalls.
+          const tryX = clampX(nx);
+          const tryZ = clampZ(player.pos.z);
+          const canX = !muizzLevel.collide(tryX, tryZ, 0.34);
+          const tryX2 = clampX(player.pos.x);
+          const tryZ2 = clampZ(nz);
+          const canZ = !muizzLevel.collide(tryX2, tryZ2, 0.34);
+          if (canX) { tx = tryX; tz = tryZ; player.vel.z *= 0.25; }
+          else if (canZ) { tx = tryX2; tz = tryZ2; player.vel.x *= 0.25; }
+          else { tx = player.pos.x; tz = player.pos.z; player.vel.x *= 0.2; player.vel.z *= 0.2; }
+        }
+        player.pos.x = tx;
+        player.pos.z = tz;
+        player.pos.y = muizzLevel.groundAt(player.pos.x, player.pos.z);
+      } else {
+        const ground = (chapter === 'cairo') ? gizaGroundAt(nx, nz, EDGE_MARGIN)
+          : (chapter === 'aswan') ? aswanGroundAt(nx, nz, EDGE_MARGIN)
+          : sampleGround(world.islands, nx, nz, EDGE_MARGIN);
+        if (ground) {
+          const stepUp = ground.y - player.pos.y;
+          if (stepUp > 0.68) {
+            // A cliff wall: stop instead of teleporting up it.
+            player.vel.x *= 0.3;
+            player.vel.z *= 0.3;
+          } else {
+            player.pos.x = nx;
+            player.pos.z = nz;
+            player.pos.y = ground.y;
+            player.island = ground.island;
+          }
         } else {
+          // Walked past the edge - fall, but keep a short coyote window.
           player.pos.x = nx;
           player.pos.z = nz;
-          player.pos.y = ground.y;
-          player.island = ground.island;
+          player.grounded = false;
+          player.island = null;
+          coyote = 0.13;
         }
-      } else {
-        // Walked past the edge — fall, but keep a short coyote window.
-        player.pos.x = nx;
-        player.pos.z = nz;
-        player.grounded = false;
-        player.island = null;
-        coyote = 0.13;
       }
     }
 
@@ -2088,6 +2182,15 @@ let chapterSwitchToken = 0;
       for (const g of aswanMoteMeshes) {
         if (!g.visible) continue;
         g.position.y = g.userData.baseY + Math.sin(elapsed * 2.2 + g.userData.id * 0.35) * 0.08;
+        g.rotation.y += dt * 0.8;
+      }
+    } else if (chapter === 'muizz') {
+      collectMuizzMotesNear(pcx, pcy, pcz);
+      for (let i = 0; i < muizzMoteMeshes.length; i++) {
+        const g = muizzMoteMeshes[i];
+        if (!g || !g.visible) continue;
+        const m = Muizz.motes[i];
+        g.position.y = m.y + Math.sin(elapsed * 2.2 + i * 0.35) * 0.08;
         g.rotation.y += dt * 0.8;
       }
     } else {
@@ -2463,6 +2566,10 @@ let chapterSwitchToken = 0;
       if (bossCleared && aswanRun && player.grounded && aswanRun.finished(player.pos.x, -player.pos.z)) {
         triggerWin();
       }
+    } else if (chapter === 'muizz') {
+      if (muizzRun && player.grounded && muizzRun.finished(player.pos.x, -player.pos.z)) {
+        triggerWin();
+      }
     } else {
       if (player.pos.z <= GATE_Z) triggerWin();
     }
@@ -2509,6 +2616,10 @@ let chapterSwitchToken = 0;
     }
 
     camera.position.copy(_camDesired);
+    if (chapter === 'muizz') {
+      // Keep camera inside the street corridor so it doesn't clip mashrabiyas/buildings.
+      camera.position.x = Math.max(-2.2, Math.min(2.2, camera.position.x));
+    }
 
     const fx = -Math.sin(cam.yaw);
     const fz = -Math.cos(cam.yaw);
