@@ -388,10 +388,10 @@ export function createHero(initialId = 'girl') {
         const LA = find('LeftArm', 'mixamorig:LeftArm'), RA = find('RightArm', 'mixamorig:RightArm');
         const LF = find('LeftForeArm', 'mixamorig:LeftForeArm'), RF = find('RightForeArm', 'mixamorig:RightForeArm');
         // Arms relaxed down at the sides.
-        if (LA) { LA.rotation.z = 0.35; LA.rotation.x = 0.08; }
-        if (RA) { RA.rotation.z = -0.35; RA.rotation.x = 0.08; }
-        if (LF) LF.rotation.x = 0.05;
-        if (RF) RF.rotation.x = 0.05;
+        if (LA) { LA.rotation.z = 1.0; LA.rotation.x = 0.1; }
+        if (RA) { RA.rotation.z = -1.0; RA.rotation.x = 0.1; }
+        if (LF) LF.rotation.x = 0.08;
+        if (RF) RF.rotation.x = 0.08;
       } else {
         const b = resetToStand();
         const d = bakkarRun3d.defaults;
