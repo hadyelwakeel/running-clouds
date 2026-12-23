@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createBakkarRun } from './BakkarRun.mjs';
+import { loadBakkarAssets, createBakkarInstance } from './Bakkar3D.js';
 
 const HEROES = {
   girl: { name: 'Sofi', label: 'Sky Runner', tagline: 'Koala on board. Eyes on the horizon.', color: '#ffb38f' },
@@ -116,6 +117,24 @@ export function createHero(initialId = 'girl') {
   const textureCache = new Map(); // key: `${hero}:${state}` -> Texture
   const pending = new Map(); // key -> Promise
 
+  // 3D Bakkar GLB (Running/Walking clips, painted in Bakkar's 2D colours).
+  // Used for Bakkar while running/idling; 2D sheets remain the fallback.
+  async function ensureBakkar3D() {
+    if (bakkar3d || bakkar3dLoading) return;
+    bakkar3dLoading = true;
+    try {
+      await loadBakkarAssets('/models/');
+      bakkar3d = createBakkarInstance();
+      if (bakkar3d) {
+        bakkar3d.group.scale.setScalar(2.05 / 1.9);
+        bakkar3d.group.visible = false;
+        root.add(bakkar3d.group);
+        if (bakkar3d.actions.Running) bakkar3d.actions.Running.play();
+      }
+    } catch { bakkar3d = null; }
+    finally { bakkar3dLoading = false; }
+  }
+
   let heroId = HEROES[initialId] ? initialId : 'girl';
   let mode = 'idle'; // idle | run | jump | collision | win | loss
   let frameIndex = 0;
@@ -128,6 +147,8 @@ export function createHero(initialId = 'girl') {
   let visible = true;
   let bakkarRunCtrl = null;
   let bakkarRunTexture = null;
+  let bakkar3d = null;
+  let bakkar3dLoading = false;
 
   function textureKey(id, state) {
     return `${id}:${state}`;
@@ -165,7 +186,10 @@ export function createHero(initialId = 'girl') {
     const hid = HEROES[id] ? id : 'girl';
     const sheets = [...STATES];
     // Preload directional sheets too so back/side/front switches don't stick on fallbacks.
-    if (hid === 'bakkar') sheets.push(...BAKKAR_EXTRA_SHEETS);
+    if (hid === 'bakkar') {
+      sheets.push(...BAKKAR_EXTRA_SHEETS);
+      ensureBakkar3D();
+    }
     return Promise.all(sheets.map((s) => ensureTexture(hid, s)));
   }
 
@@ -277,7 +301,9 @@ export function createHero(initialId = 'girl') {
   // The billboard must never be shown without a texture: an unloaded map renders
   // as a solid white square, which is what a slow sheet looked like on mobile.
   function syncMeshVisibility() {
-    mesh.visible = visible && !!material.map;
+    const use3d = !!(bakkar3d && heroId === 'bakkar' && (mode === 'run' || mode === 'idle'));
+    mesh.visible = visible && !!material.map && !use3d;
+    if (bakkar3d) bakkar3d.group.visible = visible && use3d;
     shadow.visible = visible;
   }
 
@@ -307,6 +333,31 @@ export function createHero(initialId = 'girl') {
       if (_camDir.lengthSq() > 0.0001) {
         mesh.rotation.y = Math.atan2(_camDir.x, _camDir.z);
       }
+    }
+
+    // 3D Bakkar GLB for running / idle (same palette as the 2D character).
+    // Jump, collision and win/loss keep the original 2D animations.
+    const useBakkar3D = !!(bakkar3d && heroId === 'bakkar' && (mode === 'run' || mode === 'idle'));
+    if (bakkar3d) bakkar3d.group.visible = useBakkar3D && visible;
+    mesh.visible = visible && !useBakkar3D;
+    if (useBakkar3D) {
+      if (camera) {
+        root.getWorldPosition(_planePos);
+        _camDir.copy(camera.position).sub(_planePos);
+        _camDir.y = 0;
+        // Mixamo model faces +Z; point it away from the camera down the track.
+        if (_camDir.lengthSq() > 0.0001) bakkar3d.group.rotation.y = Math.atan2(-_camDir.x, -_camDir.z);
+      }
+      const run = bakkar3d.actions.Running;
+      const walk = bakkar3d.actions.Walking;
+      const active = mode === 'run' ? (run || walk) : (walk || run);
+      if (active) {
+        for (const a of [run, walk]) if (a && a !== active) a.stop();
+        if (!active.isRunning()) active.reset().play();
+        active.timeScale = mode === 'run' ? Math.max(0.6, Math.min(1.5, (state.speed || 0) / 7.8)) : 0.45;
+      }
+      bakkar3d.mixer.update(dt);
+      return;
     }
 
     if (locked) {
@@ -441,6 +492,7 @@ export function createHero(initialId = 'girl') {
     bakkarRunTexture = null;
     setSheet('jump', 0);
     mesh.visible = true;
+    if (bakkar3d) bakkar3d.group.visible = false;
     shadow.visible = true;
     visible = true;
     mesh.rotation.set(0, 0, 0);

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { loadBakkarAssets, createBakkarInstance, createBoatMesh } from './Bakkar3D.js';
 
 export const length = 720;
 export const lanes = [-3.4, 0, 3.4];
@@ -53,6 +54,7 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     loadSet('bakkar-rowing', 'bakkar_row_', 16),
   ]);
   const first = (arr, idx = 0) => arr[idx] || arr.find(Boolean) || null;
+  let bakkar3d = null, boat3d = null, boat3dRoot = null;
   const mats = new Set(), geos = new Set(), textures = new Set();
   const trackTex = (t) => { if (t) textures.add(t); return t; };
   [...boatTex, ...oarTex, ...waterTex, ...fishTex, ...palmTex,
@@ -63,6 +65,30 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   scene.add(root);
   scene.background = new T.Color(0x8fc4e8);
   scene.fog = new T.FogExp2(0xc9dec9, 0.0068);
+
+  // 3D rowboat STL + animated Bakkar GLB (same colours as his 2D sprite).
+  try {
+    const assets = await loadBakkarAssets(baseUrl.replace(/assets\/?$/, 'models/'));
+    if (assets && opts.heroId === 'bakkar') {
+      boat3dRoot = new T.Group();
+      boat3d = createBoatMesh();
+      bakkar3d = createBakkarInstance();
+      if (boat3d && bakkar3d) {
+        boat3dRoot.add(boat3d);
+        bakkar3d.group.scale.setScalar(0.72);
+        bakkar3d.group.position.set(0, 0.12, -0.05);
+        bakkar3d.group.rotation.y = Math.PI; // face away from camera (down river)
+        // Seated pose: bend hips/knees; rowing arms are animated per stroke.
+        const b = bakkar3d.bones;
+        if (b['mixamorig:LeftUpLeg']) b['mixamorig:LeftUpLeg'].rotation.x = -1.15;
+        if (b['mixamorig:RightUpLeg']) b['mixamorig:RightUpLeg'].rotation.x = -1.15;
+        if (b['mixamorig:LeftLeg']) b['mixamorig:LeftLeg'].rotation.x = 1.35;
+        if (b['mixamorig:RightLeg']) b['mixamorig:RightLeg'].rotation.x = 1.35;
+        boat3dRoot.add(bakkar3d.group);
+        root.add(boat3dRoot);
+      }
+    }
+  } catch { bakkar3d = null; boat3d = null; boat3dRoot = null; }
 
   const sun = new T.DirectionalLight(0xffe6b8, 1.25); sun.position.set(-45, 75, 30); root.add(sun);
   const amb = new T.AmbientLight(0xeaf3e0, 0.78); root.add(amb);
@@ -426,6 +452,7 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     diffKey = d; profile = DIFF[d];
   }
   function setHero(id) { heroId = id || 'bakkar'; }
+  const use3D = () => !!bakkar3d && heroId === 'bakkar';
   const usesRowingFrames = () => heroId === 'bakkar' && !!first(rowTex, 0);
 
   function spawnMonster() {
@@ -446,8 +473,9 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     score = 0; finished = false; docked = false; splashT = 0; strokePhase = 0; rowPhase = 0;
     monster.sp.visible = false; warnWhirl.sp.visible = false; warnBubbles.sp.visible = false;
     chaser.sp.visible = false; splash.sp.visible = false;
-    compo.mesh.visible = usesRowingFrames();
+    compo.mesh.visible = usesRowingFrames() && !use3D();
     boat.mesh.visible = !usesRowingFrames();
+    if (boat3dRoot) boat3dRoot.visible = use3D();
     bladeL.sp.visible = false; bladeR.sp.visible = false;
     swirlL.sp.visible = false; swirlR.sp.visible = false;
     ringL.visible = false; ringR.visible = false;
@@ -501,9 +529,29 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     const shakeX = shakeT > 0 ? Math.sin(time * 45) * 0.12 : 0;
 
     const useRows = usesRowingFrames();
-    compo.mesh.visible = useRows && !docked;
+    const is3D = use3D();
+    compo.mesh.visible = useRows && !is3D && !docked;
     boat.mesh.visible = !useRows && !docked;
-    if (useRows) {
+    if (boat3dRoot) boat3dRoot.visible = is3D && !docked;
+    if (is3D) {
+      // 3D rowboat STL + animated 3D Bakkar GLB seated inside with Bakkar's
+      // colours: arms reach forward, then pull back bending elbows toward the
+      // chest as the oars sweep through the water; torso leans with the stroke.
+      boat3dRoot.position.set(laneX + shakeX, bob + hopY, -distance + 0.4);
+      boat3dRoot.rotation.set(0, tilt * 0.45, lean * 0.65);
+      const b = bakkar3d.bones;
+      const armReach = -0.95 - stroke * 0.55; // negative = reach forward/out
+      const elbow = -0.45 - pull * 1.05;      // bends toward chest on the pull
+      for (const side of ['Left', 'Right']) {
+        const arm = b['mixamorig:' + side + 'Arm'];
+        const fore = b['mixamorig:' + side + 'ForeArm'];
+        if (arm) arm.rotation.set(armReach, 0, (side === 'Left' ? -1 : 1) * (0.20 + pull * 0.08));
+        if (fore) fore.rotation.set(elbow, 0, 0);
+      }
+      if (b['mixamorig:Spine']) b['mixamorig:Spine'].rotation.x = -stroke * 0.14;
+      if (b['mixamorig:Spine1']) b['mixamorig:Spine1'].rotation.x = -stroke * 0.09;
+      bakkar3d.mixer.update(dt);
+    } else if (useRows) {
       // Warp rotates both arms + oars around the shoulders in sync with the
       // frame crossfade: hands stay on the handles, blades dip and pull water.
       const f = (strokePhase / (Math.PI * 2)) * 4;
@@ -665,6 +713,7 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
       finished = true;
       compo.mesh.visible = false;
       boat.mesh.visible = false;
+      if (boat3dRoot) boat3dRoot.visible = false;
       bladeL.sp.visible = false; bladeR.sp.visible = false;
       swirlL.sp.visible = false; swirlR.sp.visible = false;
       ringL.visible = false; ringR.visible = false;
@@ -690,7 +739,7 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   reset();
   return {
     root, coins, length, playerPos, stepBoat, updateVisuals, reset, dispose, setDifficulty, setHero,
-    usesRowingFrames,
+    usesRowingFrames, use3D,
     // World Y of the boat floor for seating non-row heroes above water.
     heroSeatY: 0.85,
     get score() { return score; },
