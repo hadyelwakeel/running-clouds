@@ -2157,8 +2157,8 @@ body.is-touch .menu-rotate{ display:inline-flex; }
 
 .hero-cards-row{ display:flex; align-items:stretch; gap:18px; }
 .hero-cards-row .hero-cards{ flex:1 1 auto; }
-.hero-start-side{ flex:0 0 auto; display:flex; align-items:center; justify-content:flex-end; min-width:190px; margin-left:auto; }
-.hero-start-side .start-game-btn{ width:100%; height:100%; min-height:110px; }
+.hero-start-side{ display:flex; align-items:center; justify-content:flex-start; margin:0 0 12px; }
+.hero-start-side .start-game-btn{ min-height:52px; }
 @media (max-width: 900px){
   .hero-cards-row{ flex-direction:column; }
   .hero-start-side{ min-width:0; width:100%; }
