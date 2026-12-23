@@ -118,7 +118,7 @@ export function createHero(initialId = 'girl') {
   const pending = new Map(); // key -> Promise
 
   // Magnific textured 3D hero (Run/Idle/Jump/Hit) for running maps (never Nile).
-  const MAGNIFIC_HEROES = new Set(['bakkar', 'girl']);
+  const MAGNIFIC_HEROES = new Set(['bakkar', 'girl', 'bobo']);
   async function ensureHero3D(id = heroId) {
     if (!MAGNIFIC_HEROES.has(id)) return;
     if (hero3d && hero3dId === id) return;

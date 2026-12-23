@@ -187,6 +187,7 @@ const magnificCache = {};
 const MAGNIFIC_CONFIG = {
   bakkar: { file: 'Bakkar_Magnific_Run_Idle_Jump_Hit.glb', scale: 2.05 / 1.7 },
   girl:   { file: 'Sofi_Run_Idle_Jump_Hit.glb',            scale: 2.05 / 1.2 },
+  bobo:   { file: 'Bobo_Run_Idle_Jump_Hit.glb',            scale: 2.05 / 1.7 },
 };
 
 export async function loadMagnificHero(heroId, baseUrl = '/assets/') {
