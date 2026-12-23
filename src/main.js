@@ -751,11 +751,11 @@ let chapterSwitchToken = 0;
       checkpoint.islandIndex = 0;
       checkpoint.x = 0; checkpoint.z = 0; checkpoint.y = 0;
       nileLaneLatch = 0; nileJumpLatch = false;
-      hero.group.position.set(0, 1.15, 0.45);
+      hero.group.position.set(0, 0.85, 0.38);
       hero.group.rotation.y = 0;
       hero.group.rotation.z = 0;
       hero.setVisible(!(nileLevel && nileLevel.usesRowingFrames()));
-      hero.group.scale.setScalar(nileLevel && nileLevel.usesRowingFrames() ? 1 : 0.62);
+      hero.group.scale.setScalar(0.42);
       hero.reset();
       hero.play('idle', { force: true });
       applyChapterVisuals();
@@ -1842,7 +1842,7 @@ let chapterSwitchToken = 0;
     player.speed = 0; // seated in the boat, never running
     maxDistance = Math.max(maxDistance, ev.distance);
     cam.targetYaw = 0;
-    cam.targetPitch = 0.19;
+    cam.targetPitch = 0.26;
     audio.stopRunLoop();
     shake = Math.max(shake, ev.hitRock ? 0.35 : 0);
 
@@ -1877,10 +1877,10 @@ let chapterSwitchToken = 0;
         // (boat renderOrder 12 hides the legs); hands rest on the oar handles.
         if (!hero.isLocked() && hero.mode !== 'idle') hero.play('idle', { force: true });
         hero.setVisible(invulnerable <= 0 || invulnerable > 1.2 || Math.sin(elapsed * 34) > -0.35);
-        hero.group.scale.setScalar(0.62);
-        hero.group.position.set(player.pos.x, 1.15 + player.pos.y, player.pos.z + 0.45);
+        hero.group.scale.setScalar(0.42);
+        hero.group.position.set(player.pos.x, 0.85 + player.pos.y + Math.sin(elapsed * 4.5) * 0.02, player.pos.z + 0.38);
         hero.group.rotation.y = 0;
-        hero.group.rotation.z = Math.sin(elapsed * 4.5) * 0.025;
+        hero.group.rotation.z = Math.sin(elapsed * 4.5) * 0.055;
         hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: false, viewSector: 'back', moveRight: 0 }, camera);
       }
     } else {
@@ -2429,10 +2429,10 @@ let chapterSwitchToken = 0;
 
     cam.yaw = dampAngle(cam.yaw, cam.targetYaw, titleMode ? 1.6 : 11, dt);
     cam.pitch = damp(cam.pitch, cam.targetPitch, titleMode ? 1.4 : 11, dt);
-    const dist = titleMode ? (portrait ? 10.2 : 8.5) : celebrateMode ? 9.0 : portrait ? 9.4 : 7.9;
+    const dist = titleMode ? (portrait ? 10.2 : 8.5) : celebrateMode ? 9.0 : chapter === 'nile' ? (portrait ? 10.4 : 9.4) : portrait ? 9.4 : 7.9;
     cam.dist = damp(cam.dist, dist, 2.5, dt);
 
-    const focusTargetY = player.pos.y + 1.25;
+    const focusTargetY = player.pos.y + (chapter === 'nile' ? 0.95 : 1.25);
     cam.focus.x = damp(cam.focus.x, player.pos.x, titleMode ? 3 : 12, dt);
     cam.focus.y = damp(cam.focus.y, focusTargetY, titleMode ? 3 : 12, dt);
     cam.focus.z = damp(cam.focus.z, player.pos.z, titleMode ? 3 : 14, dt);
