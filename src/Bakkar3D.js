@@ -182,20 +182,28 @@ export function createBoatMesh() {
 
 export function hasBakkarAssets() { return !!cache; }
 
-// --- Magnific textured Bakkar GLB (Run/Idle/Jump/Hit) for all running maps, NOT Nile ---
-let runCache = null;
-export async function loadBakkarMagnificRun(baseUrl = '/assets/') {
-  if (runCache) return runCache;
-  const gltf = await new GLTFLoader().loadAsync(baseUrl + 'Bakkar_Magnific_Run_Idle_Jump_Hit.glb');
+// --- Magnific textured hero GLBs (Run/Idle/Jump/Hit) for running maps, NOT Nile ---
+const magnificCache = {};
+const MAGNIFIC_CONFIG = {
+  bakkar: { file: 'Bakkar_Magnific_Run_Idle_Jump_Hit.glb', scale: 2.05 / 1.7 },
+  girl:   { file: 'Sofi_Run_Idle_Jump_Hit.glb',            scale: 2.05 / 1.2 },
+};
+
+export async function loadMagnificHero(heroId, baseUrl = '/assets/') {
+  const cfg = MAGNIFIC_CONFIG[heroId];
+  if (!cfg) return null;
+  if (magnificCache[heroId]) return magnificCache[heroId];
+  const gltf = await new GLTFLoader().loadAsync(baseUrl + cfg.file);
   // Keep the model's own baked texture/colours intact.
   gltf.scene.traverse((o) => { if (o.isMesh && o.material) o.material.side = T.DoubleSide; });
-  runCache = { scene: gltf.scene, animations: gltf.animations };
-  return runCache;
+  magnificCache[heroId] = { scene: gltf.scene, animations: gltf.animations, scale: cfg.scale };
+  return magnificCache[heroId];
 }
 
-export function createBakkarMagnificInstance() {
-  if (!runCache) return null;
-  const group = cloneSkinned(runCache.scene);
+export function createMagnificHeroInstance(heroId) {
+  const cache = magnificCache[heroId];
+  if (!cache) return null;
+  const group = cloneSkinned(cache.scene);
   const mixer = new T.AnimationMixer(group);
   const bones = {}, defaults = {};
   group.traverse((o) => {
@@ -205,8 +213,13 @@ export function createBakkarMagnificInstance() {
     }
   });
   const actions = {};
-  for (const clip of runCache.animations) actions[clip.name] = mixer.clipAction(clip);
-  // Model height is 1.7 with feet at y=0; match the 2.05 hero display height.
-  group.scale.setScalar(2.05 / 1.7);
+  for (const clip of cache.animations) actions[clip.name] = mixer.clipAction(clip);
+  group.scale.setScalar(cache.scale || 1);
   return { group, mixer, bones, defaults, actions };
 }
+
+export function hasMagnificHero(heroId) { return !!magnificCache[heroId]; }
+
+// Backward-compat wrappers (Bakkar).
+export async function loadBakkarMagnificRun(baseUrl = '/assets/') { return loadMagnificHero('bakkar', baseUrl); }
+export function createBakkarMagnificInstance() { return createMagnificHeroInstance('bakkar'); }

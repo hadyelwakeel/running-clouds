@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createBakkarRun } from './BakkarRun.mjs';
-import { loadBakkarMagnificRun, createBakkarMagnificInstance } from './Bakkar3D.js';
+import { loadMagnificHero, createMagnificHeroInstance } from './Bakkar3D.js';
 
 const HEROES = {
   girl: { name: 'Sofi', label: 'Sky Runner', tagline: 'Koala on board. Eyes on the horizon.', color: '#ffb38f' },
@@ -117,21 +117,28 @@ export function createHero(initialId = 'girl') {
   const textureCache = new Map(); // key: `${hero}:${state}` -> Texture
   const pending = new Map(); // key -> Promise
 
-  // Magnific textured Bakkar Run GLB for all running maps (never Nile).
-  async function ensureBakkarRun3D() {
-    if (bakkarRun3d || bakkarRunLoading) return;
-    bakkarRunLoading = true;
+  // Magnific textured 3D hero (Run/Idle/Jump/Hit) for running maps (never Nile).
+  const MAGNIFIC_HEROES = new Set(['bakkar', 'girl']);
+  async function ensureHero3D(id = heroId) {
+    if (!MAGNIFIC_HEROES.has(id)) return;
+    if (hero3d && hero3dId === id) return;
+    if (hero3dLoading === id) return;
+    hero3dLoading = id;
     try {
-      await loadBakkarMagnificRun('/assets/');
-      bakkarRun3d = createBakkarMagnificInstance();
-      if (bakkarRun3d) {
-        bakkarRun3d.group.visible = false;
-        root.add(bakkarRun3d.group);
-        const run = bakkarRun3d.actions.Run;
-        if (run) run.play();
+      await loadMagnificHero(id, '/assets/');
+      // Only apply if still relevant (hero may have changed during load).
+      if (heroId !== id) return;
+      if (hero3d) { root.remove(hero3d.group); hero3d = null; hero3dId = null; }
+      const inst = createMagnificHeroInstance(id);
+      if (inst) {
+        inst.group.visible = false;
+        root.add(inst.group);
+        hero3d = inst;
+        hero3dId = id;
+        last3dMode = '';
       }
-    } catch { bakkarRun3d = null; }
-    finally { bakkarRunLoading = false; }
+    } catch { /* fall back to 2D */ }
+    finally { if (hero3dLoading === id) hero3dLoading = null; }
   }
 
   let heroId = HEROES[initialId] ? initialId : 'girl';
@@ -146,8 +153,9 @@ export function createHero(initialId = 'girl') {
   let visible = true;
   let bakkarRunCtrl = null;
   let bakkarRunTexture = null;
-  let bakkarRun3d = null;
-  let bakkarRunLoading = false;
+  let hero3d = null;
+  let hero3dId = null;
+  let hero3dLoading = null;
   let nileMode = false;
   let last3dMode = '';
 
@@ -189,8 +197,8 @@ export function createHero(initialId = 'girl') {
     // Preload directional sheets too so back/side/front switches don't stick on fallbacks.
     if (hid === 'bakkar') {
       sheets.push(...BAKKAR_EXTRA_SHEETS);
-      ensureBakkarRun3D();
     }
+    if (MAGNIFIC_HEROES.has(hid)) ensureHero3D(hid);
     return Promise.all(sheets.map((s) => ensureTexture(hid, s)));
   }
 
@@ -280,11 +288,14 @@ export function createHero(initialId = 'girl') {
     heroId = id;
     bakkarRunCtrl = null;
     bakkarRunTexture = null;
+    last3dMode = '';
     // Re-apply current visual on new hero sheets.
     const m = mode;
     mode = '__reset__';
     locked = false;
     play(m === '__reset__' ? 'idle' : m, { force: true, restart: true });
+    ensureHero3D(id);
+    syncMeshVisibility();
   }
 
   function getHero() {
@@ -302,13 +313,14 @@ export function createHero(initialId = 'girl') {
   // The billboard must never be shown without a texture: an unloaded map renders
   // as a solid white square, which is what a slow sheet looked like on mobile.
   function syncMeshVisibility() {
-    const use3d = !!(bakkarRun3d && heroId === 'bakkar' && !nileMode);
+    const use3d = !!(hero3d && hero3dId === heroId && !nileMode);
     mesh.visible = visible && !!material.map && !use3d;
-    if (bakkarRun3d) bakkarRun3d.group.visible = visible && use3d;
+    if (hero3d) hero3d.group.visible = visible && use3d;
     shadow.visible = visible;
   }
   function setNileMode(on) {
     nileMode = !!on;
+    last3dMode = '';
     syncMeshVisibility();
   }
 
@@ -342,18 +354,18 @@ export function createHero(initialId = 'girl') {
 
     // Magnific textured Bakkar GLB (Run/Idle/Jump/Hit) for every state in running
     // maps (not Nile), so he never reverts to a 2D previous-character sprite.
-    const useBakkar3D = !!(bakkarRun3d && heroId === 'bakkar' && !nileMode);
-    if (bakkarRun3d) bakkarRun3d.group.visible = useBakkar3D && visible;
-    mesh.visible = visible && !useBakkar3D;
-    if (!useBakkar3D) last3dMode = '';
-    if (useBakkar3D) {
+    const use3dHero = !!(hero3d && hero3dId === heroId && !nileMode);
+    if (hero3d) hero3d.group.visible = use3dHero && visible;
+    mesh.visible = visible && !use3dHero;
+    if (!use3dHero) last3dMode = '';
+    if (use3dHero) {
       if (locked) {
         animTime += dt;
         if (animTime / Math.max(0.001, animDuration) >= 1 && onAnimEnd) {
           const cb = onAnimEnd; onAnimEnd = null; cb();
         }
       }
-      const gb = bakkarRun3d.group;
+      const gb = hero3d.group;
       if (camera) {
         root.getWorldPosition(_planePos);
         _camDir.copy(camera.position).sub(_planePos);
@@ -366,7 +378,7 @@ export function createHero(initialId = 'girl') {
       }
       gb.position.y = 0; // feet anchored to the ground (physics moves root)
 
-      const acts = bakkarRun3d.actions;
+      const acts = hero3d.actions;
       const run = acts.Run, idle = acts.Idle, jump = acts.Jump, hit = acts.Hit;
       const stopOthers = (keep) => {
         for (const k in acts) { const a = acts[k]; if (a && a !== keep) a.stop(); }
@@ -395,33 +407,33 @@ export function createHero(initialId = 'girl') {
 
       if (mode === 'run') {
         if (!playLoop(run, Math.max(0.35, Math.min(1.6, (state.speed || 0) / 7.8)))) {
-          bakkarRun3d.mixer.stopAllAction();
+          hero3d.mixer.stopAllAction();
         }
-        bakkarRun3d.mixer.update(dt);
+        hero3d.mixer.update(dt);
       } else if (mode === 'idle') {
         if (!playLoop(idle, 1)) {
-          bakkarRun3d.mixer.stopAllAction();
+          hero3d.mixer.stopAllAction();
         }
-        bakkarRun3d.mixer.update(dt);
+        hero3d.mixer.update(dt);
       } else if (mode === 'jump') {
         // Play Jump once; physics handles the actual lift/landing and main.js
         // switches back to run/idle on landing.
         if (!playOnce(jump, 1, modeChanged)) playLoop(run, 0.8);
-        bakkarRun3d.mixer.update(dt);
+        hero3d.mixer.update(dt);
       } else if (mode === 'collision') {
         if (!playOnce(hit, 1, modeChanged)) {
-          bakkarRun3d.mixer.stopAllAction();
-          bakkarRun3d.mixer.update(0);
-          const b = bakkarRun3d.bones, d = bakkarRun3d.defaults;
+          hero3d.mixer.stopAllAction();
+          hero3d.mixer.update(0);
+          const b = hero3d.bones, d = hero3d.defaults;
           for (const name in d) { const bone = b[name]; if (bone) bone.rotation.set(d[name].x, d[name].y, d[name].z); }
         } else {
-          bakkarRun3d.mixer.update(dt);
+          hero3d.mixer.update(dt);
         }
       } else if (mode === 'win' || mode === 'loss') {
         // No dedicated clip; use Idle as a base and add a small pose offset.
-        if (!playLoop(idle, 1)) bakkarRun3d.mixer.stopAllAction();
-        bakkarRun3d.mixer.update(dt);
-        const b = bakkarRun3d.bones;
+        if (!playLoop(idle, 1)) hero3d.mixer.stopAllAction();
+        hero3d.mixer.update(dt);
+        const b = hero3d.bones;
         const find = (...names) => names.map((n) => b[n]).find(Boolean);
         const LA = find('LeftArm', 'mixamorig:LeftArm'), RA = find('RightArm', 'mixamorig:RightArm');
         const SP = find('Spine', 'mixamorig:Spine');
@@ -435,7 +447,7 @@ export function createHero(initialId = 'girl') {
         }
       } else {
         playLoop(idle, 1);
-        bakkarRun3d.mixer.update(dt);
+        hero3d.mixer.update(dt);
       }
       return;
     }
@@ -572,7 +584,8 @@ export function createHero(initialId = 'girl') {
     bakkarRunTexture = null;
     setSheet('jump', 0);
     mesh.visible = true;
-    if (bakkarRun3d) { bakkarRun3d.group.visible = false; bakkarRun3d.group.position.y = 0; }
+    if (hero3d) { hero3d.group.visible = false; hero3d.group.position.y = 0; }
+    last3dMode = '';
     shadow.visible = true;
     visible = true;
     mesh.rotation.set(0, 0, 0);
