@@ -364,16 +364,7 @@ export function createHero(initialId = 'girl') {
       }
       gb.position.y = 0; // feet anchored to the ground
       const run = bakkarRun3d.actions.Run;
-      const animated = mode === 'run' || mode === 'idle';
-      if (animated) {
-        if (run) {
-          if (!run.isRunning()) run.reset().play();
-          run.timeScale = mode === 'run'
-            ? Math.max(0.35, Math.min(1.6, (state.speed || 0) / 7.8))
-            : 0.3;
-        }
-        bakkarRun3d.mixer.update(dt);
-      } else {
+      const resetToStand = () => {
         if (run) run.stop();
         bakkarRun3d.mixer.update(0);
         const b = bakkarRun3d.bones, d = bakkarRun3d.defaults;
@@ -381,6 +372,21 @@ export function createHero(initialId = 'girl') {
           const bone = b[name];
           if (bone) bone.rotation.set(d[name].x, d[name].y, d[name].z);
         }
+        return bakkarRun3d.bones;
+      };
+      if (mode === 'run') {
+        if (run) {
+          // Restart from the beginning when run starts again after idle/stop.
+          if (!run.isRunning()) run.reset().play();
+          run.timeScale = Math.max(0.35, Math.min(1.6, (state.speed || 0) / 7.8));
+        }
+        bakkarRun3d.mixer.update(dt);
+      } else if (mode === 'idle') {
+        // Standing still: stop run animation and hold the rest pose.
+        resetToStand();
+      } else {
+        const b = resetToStand();
+        const d = bakkarRun3d.defaults;
         const find = (...names) => names.map((n) => b[n]).find(Boolean);
         const LA = find('LeftArm', 'mixamorig:LeftArm'), RA = find('RightArm', 'mixamorig:RightArm');
         const LF = find('LeftForeArm', 'mixamorig:LeftForeArm'), RF = find('RightForeArm', 'mixamorig:RightForeArm');
