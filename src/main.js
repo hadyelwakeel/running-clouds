@@ -1093,7 +1093,11 @@ let chapterSwitchToken = 0;
 
   async function loadNileChapter() {
     const token = ++nileLoadToken;
-    if (nileLevel) { applyChapterVisuals(); return true; }
+    if (nileLevel) {
+      try { await nileLevel.setHero(selectedHero); } catch {}
+      applyChapterVisuals();
+      return true;
+    }
     try {
       showToast('Loading Nile River...', 'gold', 1200);
       const level = await Nile.createNile(scene, import.meta.env.BASE_URL + 'assets/', { difficulty, heroId: selectedHero });

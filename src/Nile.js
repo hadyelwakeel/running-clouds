@@ -1,5 +1,7 @@
 import * as T from 'three';
-import { loadBakkarAssets, createBakkarInstance, createBoatMesh } from './Bakkar3D.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { loadBakkarAssets, createBakkarInstance, createBoatMesh, loadMagnificHero, createMagnificHeroInstance } from './Bakkar3D.js';
 
 export const length = 720;
 export const lanes = [-3.4, 0, 3.4];
@@ -26,6 +28,7 @@ export const coins = Array.from({ length: 150 }, (_, i) => {
 });
 
 export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
+  let heroId = opts.heroId || 'bakkar';
   const loader = new T.TextureLoader();
   const loadTex = async (path) => {
     try {
@@ -55,6 +58,9 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   ]);
   const first = (arr, idx = 0) => arr[idx] || arr.find(Boolean) || null;
   let bakkar3d = null, boat3d = null, boat3dRoot = null;
+  let newBoat = null; // { root, mixer, actions, seat, oarL, oarR, waterY }
+  let heroSeat3d = null; // 3D hero instance seated in new boat
+  let heroSeatId = null;
   const mats = new Set(), geos = new Set(), textures = new Set();
   const trackTex = (t) => { if (t) textures.add(t); return t; };
   [...boatTex, ...oarTex, ...waterTex, ...fishTex, ...palmTex,
@@ -66,10 +72,76 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   scene.background = new T.Color(0x8fc4e8);
   scene.fog = new T.FogExp2(0xc9dec9, 0.0068);
 
-  // 3D rowboat STL + animated Bakkar GLB (same colours as his 2D sprite).
+  // New boat GLB (Row + Bob + Seat_Player). Works for all players.
+  try {
+    const gltf = await new GLTFLoader().loadAsync(baseUrl + 'Boat_Row_Bob.glb');
+    const boatRoot = gltf.scene;
+    // Normalize size/orientation: keep model as authored, just scale to gameplay size.
+    const box = new T.Box3().setFromObject(boatRoot);
+    const size = new T.Vector3(); box.getSize(size);
+    const targetLen = 3.2; // fits lane while leaving room for oars
+    const s = targetLen / Math.max(0.001, Math.max(size.x, size.y, size.z));
+    boatRoot.scale.setScalar(s);
+    // Recenter horizontally and put hull on waterline.
+    const box2 = new T.Box3().setFromObject(boatRoot);
+    const center = new T.Vector3(); box2.getCenter(center);
+    boatRoot.position.x -= center.x;
+    boatRoot.position.z -= center.z;
+    boatRoot.position.y -= box2.min.y; // sit on waterline (y=0 local)
+
+    const mixer = new T.AnimationMixer(boatRoot);
+    const actions = {};
+    for (const clip of (gltf.animations || [])) actions[clip.name] = mixer.clipAction(clip);
+    if (actions.Row) { actions.Row.play(); actions.Row.setLoop(T.LoopRepeat); }
+    if (actions.Bob) { actions.Bob.play(); actions.Bob.setLoop(T.LoopRepeat); }
+
+    let seat = null;
+    boatRoot.traverse((o) => { if (o.name === 'Seat_Player') seat = o; });
+    // Fallback seat if marker missing.
+    if (!seat) { seat = new T.Object3D(); seat.position.set(0, 0.45, -0.05); boatRoot.add(seat); }
+
+    newBoat = { root: boatRoot, mixer, actions, seat, baseY: 0 };
+    root.add(boatRoot);
+  } catch (err) {
+    console.warn('[Nile] Boat_Row_Bob.glb failed, using fallback', err);
+    newBoat = null;
+  }
+
+  // 3D hero seated on the new boat (separate player file, works for all supported heroes).
+  const seatHero = { inst: null, id: null };
+  const seatTmp = new T.Vector3();
+  async function loadSeatHero(id) {
+    if (!newBoat) return;
+    if (seatHero.inst && seatHero.id === id) return;
+    if (seatHero.inst) { try { newBoat.seat.remove(seatHero.inst.group); } catch {} seatHero.inst = null; seatHero.id = null; }
+    const hid = (id === 'girl' ? 'girl' : id === 'bobo' ? 'bobo' : id === 'bakkar' ? 'bakkar' : null);
+    if (!hid) return;
+    try {
+      await loadMagnificHero(hid, baseUrl);
+      const inst = createMagnificHeroInstance(hid);
+      if (!inst) return;
+      // Place player on Seat_Player facing forward (away from camera, down river).
+      inst.group.rotation.y = Math.PI;
+      inst.group.position.set(0, 0, 0);
+      inst.group.scale.multiplyScalar(0.55); // fit inside boat
+      // Seated leg pose; arms will be driven by rowing cycle.
+      const b = inst.bones;
+      const get = (...ns) => ns.map((n) => b[n]).find(Boolean);
+      const LUL = get('LeftUpLeg', 'mixamorig:LeftUpLeg'), RUL = get('RightUpLeg', 'mixamorig:RightUpLeg');
+      const LL = get('LeftLeg', 'mixamorig:LeftLeg'), RL = get('RightLeg', 'mixamorig:RightLeg');
+      if (LUL) LUL.rotation.x = -1.2; if (RUL) RUL.rotation.x = -1.2;
+      if (LL) LL.rotation.x = 1.35; if (RL) RL.rotation.x = 1.35;
+      const hips = get('Hips', 'mixamorig:Hips'); if (hips) hips.position.y -= 0.18;
+      newBoat.seat.add(inst.group);
+      seatHero.inst = inst; seatHero.id = hid;
+    } catch (err) { console.warn('[Nile] seat hero failed', id, err); }
+  }
+  if (newBoat && opts.heroId) await loadSeatHero(opts.heroId);
+
+  // 3D rowboat STL + animated Bakkar GLB (fallback for old path).
   try {
     const assets = await loadBakkarAssets(baseUrl.replace(/assets\/?$/, 'models/'));
-    if (assets && opts.heroId === 'bakkar') {
+    if (assets && heroId === 'bakkar' && !newBoat) {
       boat3dRoot = new T.Group();
       boat3d = createBoatMesh();
       bakkar3d = createBakkarInstance();
@@ -444,16 +516,16 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   let distance = 0, speed = profile.speed, slowT = 0, shakeT = 0, laneCooldown = 0;
   let monsterState = 'idle', monsterT = 0, monsterLane = 1, monsterD = 0, monsterHit = false, nextMonster = 4.5;
   let score = 0, finished = false, docked = false, splashT = 0, rowPhase = 0, strokePhase = 0;
-  let heroId = opts.heroId || 'bakkar';
   const playerPos = new T.Vector3(0, 0, 0);
 
   function setDifficulty(d) {
     if (!DIFF[d] || d === diffKey) return;
     diffKey = d; profile = DIFF[d];
   }
-  function setHero(id) { heroId = id || 'bakkar'; }
-  const use3D = () => !!bakkar3d && heroId === 'bakkar';
-  const usesRowingFrames = () => heroId === 'bakkar' && !!first(rowTex, 0);
+  const useNewBoat = () => !!newBoat;
+  const use3D = () => !useNewBoat() && !!bakkar3d && heroId === 'bakkar';
+  // True when Nile renders the player itself (3D seated hero or legacy rowing frames).
+  const usesRowingFrames = () => !docked && ((useNewBoat() && !!seatHero.inst) || (!useNewBoat() && heroId === 'bakkar' && !!first(rowTex, 0)));
 
   function spawnMonster() {
     monsterState = 'warn'; monsterT = 0; monsterHit = false;
@@ -464,6 +536,11 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     warnWhirl.sp.visible = true; warnBubbles.sp.visible = true;
     monster.sp.position.set(lanes[monsterLane], -3, -monsterD);
     monster.sp.visible = false;
+  }
+
+  async function setHero(id) {
+    heroId = id || 'bakkar';
+    await loadSeatHero(heroId);
   }
 
   function reset() {
@@ -530,10 +607,65 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
 
     const useRows = usesRowingFrames();
     const is3D = use3D();
-    compo.mesh.visible = useRows && !is3D && !docked;
-    boat.mesh.visible = !useRows && !docked;
-    if (boat3dRoot) boat3dRoot.visible = is3D && !docked;
-    if (is3D) {
+    const nb = useNewBoat();
+    compo.mesh.visible = !nb && useRows && !is3D && !docked;
+    boat.mesh.visible = !nb && !useRows && !docked;
+    if (boat3dRoot) boat3dRoot.visible = !nb && is3D && !docked;
+    if (newBoat) newBoat.root.visible = !docked;
+
+    if (nb) {
+      // New Boat_Row_Bob.glb: Row (oars) + Bob (gentle water float) for ALL players.
+      const moving = !docked && distance < 709.5;
+      const rowAction = newBoat.actions.Row;
+      const bobAction = newBoat.actions.Bob;
+      // Sync rowing cycle to ~1.6s (clip is ~1.625s) and scale gently with speed.
+      const rowSpeed = moving ? Math.max(0.85, Math.min(1.25, (speed / Math.max(1, profile.speed)) * 1.02)) : 0;
+      if (rowAction) {
+        rowAction.paused = !moving;
+        rowAction.timeScale = rowSpeed || 1;
+      }
+      if (bobAction) {
+        bobAction.paused = false;
+        bobAction.timeScale = moving ? 0.9 : 0.45; // calm bob at shore
+      }
+      newBoat.mixer.update(dt);
+
+      // Gentle float on waterline; Bob clip handles the small boat motion.
+      const gentleBob = Math.sin(time * 1.8) * 0.012;
+      newBoat.root.position.set(laneX + shakeX, gentleBob + hopY * 0.35, -distance + 0.4);
+      newBoat.root.rotation.set(0, tilt * 0.35, Math.sin(time * 1.2) * 0.015 + tilt * 0.18);
+
+      // Seat the 3D hero (separate player file) and sync arm rowing to boat cycle.
+      if (seatHero.inst) {
+        const inst = seatHero.inst;
+        const b = inst.bones;
+        const get = (...ns) => ns.map((n) => b[n]).find(Boolean);
+        // Row cycle phase from the boat Row action so hands follow oar handles.
+        const dur = (rowAction && rowAction.getClip()) ? rowAction.getClip().duration : 1.625;
+        const phase = rowAction ? ((rowAction.time % dur) / dur) * Math.PI * 2 : strokePhase;
+        const stroke2 = Math.sin(phase);
+        const pull2 = Math.max(0, stroke2);
+        // Lean forward on reach, lean back on pull.
+        const spine = get('Spine', 'mixamorig:Spine');
+        const spine1 = get('Spine1', 'mixamorig:Spine1');
+        if (spine) spine.rotation.x = -stroke2 * 0.16;
+        if (spine1) spine1.rotation.x = -stroke2 * 0.08;
+        // Arms: reach forward, then pull back with bent elbows.
+        for (const side of ['Left', 'Right']) {
+          const arm = get(side + 'Arm', 'mixamorig:' + side + 'Arm');
+          const fore = get(side + 'ForeArm', 'mixamorig:' + side + 'ForeArm');
+          const sign = side === 'Left' ? -1 : 1;
+          if (arm) arm.rotation.set(-0.95 - stroke2 * 0.55, 0, sign * (0.28 + pull2 * 0.10));
+          if (fore) fore.rotation.set(-0.35 - pull2 * 1.0, 0, 0);
+        }
+        inst.mixer.update(0); // apply bone pose
+        inst.group.visible = !docked;
+      }
+
+      // Expose seat world position for camera/main logic.
+      newBoat.seat.getWorldPosition(seatTmp);
+      playerPos.set(laneX, hopY, -distance);
+    } else if (is3D) {
       // 3D rowboat STL + animated 3D Bakkar GLB seated inside with Bakkar's
       // colours: arms reach forward, then pull back bending elbows toward the
       // chest as the oars sweep through the water; torso leans with the stroke.
@@ -584,7 +716,7 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
       const foam = side < 0 ? bladeL : bladeR;
       const swirl = side < 0 ? swirlL : swirlR;
       const ring = side < 0 ? ringL : ringR;
-      const inWater = pull > 0.15 && !docked;
+      const inWater = !nb && pull > 0.15 && !docked;
       foam.sp.visible = inWater;
       swirl.sp.visible = inWater;
       ring.visible = inWater;
