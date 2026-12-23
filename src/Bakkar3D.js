@@ -187,7 +187,7 @@ const magnificCache = {};
 const MAGNIFIC_CONFIG = {
   bakkar: { file: 'Bakkar_Magnific_Run_Idle_Jump_Hit.glb', scale: 2.05 / 1.7 },
   girl:   { file: 'Sofi_Run_Idle_Jump_Hit.glb',            scale: 2.05 / 1.2 },
-  bobo:   { file: 'Bobo_Run_Idle_Jump_Hit.glb',            scale: 2.05 / 1.7 },
+  bobo:   { file: 'Bobo_Run_Idle_Jump_Hit.glb',            scale: 2.05 / 1.7, jumpFile: 'Bobo_Jump_Arms_Open.glb' },
 };
 
 export async function loadMagnificHero(heroId, baseUrl = '/assets/') {
@@ -197,7 +197,19 @@ export async function loadMagnificHero(heroId, baseUrl = '/assets/') {
   const gltf = await new GLTFLoader().loadAsync(baseUrl + cfg.file);
   // Keep the model's own baked texture/colours intact.
   gltf.scene.traverse((o) => { if (o.isMesh && o.material) o.material.side = T.DoubleSide; });
-  magnificCache[heroId] = { scene: gltf.scene, animations: gltf.animations, scale: cfg.scale };
+  let animations = gltf.animations || [];
+  // Optional dedicated jump clip (e.g. Bobo arms-open jump).
+  if (cfg.jumpFile) {
+    try {
+      const j = await new GLTFLoader().loadAsync(baseUrl + cfg.jumpFile);
+      const jumpClip = (j.animations || [])[0];
+      if (jumpClip) {
+        jumpClip.name = 'Jump';
+        animations = animations.filter((a) => a.name !== 'Jump').concat([jumpClip]);
+      }
+    } catch { /* keep default Jump */ }
+  }
+  magnificCache[heroId] = { scene: gltf.scene, animations, scale: cfg.scale };
   return magnificCache[heroId];
 }
 
