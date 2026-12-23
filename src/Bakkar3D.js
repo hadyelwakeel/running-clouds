@@ -5,16 +5,23 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 let cache = null;
 
-/** Load the 3D Bakkar GLB (Running/Walking) and wooden rowboat STL once. */
+/**
+ * Load the coloured Bakkar stand GLB (its real baked textures), the animated
+ * Bakkar Running/Walking GLB (untextured) and the wooden rowboat STL once.
+ * The stand model's real colours are transferred onto the animated mesh so
+ * Bakkar keeps his exact colours in every animation.
+ */
 export async function loadBakkarAssets(baseUrl = '/models/') {
   if (cache) return cache;
   const gltfLoader = new GLTFLoader();
   const stlLoader = new STLLoader();
-  const [gltf, boatGeo] = await Promise.all([
+  const [gltf, standGltf, boatGeo] = await Promise.all([
     gltfLoader.loadAsync(baseUrl + 'bakkar-running.glb'),
+    gltfLoader.loadAsync(baseUrl + 'bakkar-stand-colored.glb'),
     stlLoader.loadAsync(baseUrl + 'wooden-rowboat.stl'),
   ]);
-  paintBakkar(gltf.scene);
+  transferColours(gltf.scene, standGltf.scene);
+
   // STL is Z-up in centimetres (~123 x 124 x 50); convert to Y-up metres.
   boatGeo.rotateX(-Math.PI / 2);
   boatGeo.computeBoundingBox();
@@ -30,36 +37,122 @@ export async function loadBakkarAssets(baseUrl = '/models/') {
   return cache;
 }
 
-/** Paint the untextured GLB with the existing 2D Bakkar palette via vertex colours. */
-function paintBakkar(root) {
-  const c = new T.Color();
-  const skin = new T.Color(0xd99b6c), hair = new T.Color(0x4b2a17);
-  const capGreen = new T.Color(0x6fa534), capYellow = new T.Color(0xf2c438);
-  const cream = new T.Color(0xf3e3c0), vestRed = new T.Color(0xd9452c), shoe = new T.Color(0xe59a2b);
-  root.traverse((o) => {
-    if (!o.isMesh || !o.geometry?.attributes?.position) return;
-    const pos = o.geometry.attributes.position;
-    const colors = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-      if (y > 1.68) c.copy(capGreen);
-      else if (y > 1.62) c.copy(capYellow);
-      else if (y > 1.42) c.copy(z < 0.02 ? hair : skin);
-      else if (y > 1.15) c.copy(Math.abs(x) > 0.21 ? cream : vestRed);
-      else if (y > 0.92) c.copy(Math.abs(x) > 0.26 ? skin : (z > 0.06 ? cream : vestRed));
-      else if (y > 0.14) c.copy(cream);
-      else c.copy(shoe);
-      // Subtle shading variation so the surface does not look flat.
-      const j = 0.94 + 0.06 * Math.sin(x * 37 + y * 53 + z * 29);
-      colors[i * 3] = c.r * j; colors[i * 3 + 1] = c.g * j; colors[i * 3 + 2] = c.b * j;
-    }
-    o.geometry.setAttribute('color', new T.BufferAttribute(colors, 3));
-    o.material = new T.MeshStandardMaterial({
-      vertexColors: true, roughness: 0.82, metalness: 0.02, side: T.DoubleSide,
-    });
-    o.castShadow = false;
-    o.receiveShadow = false;
+/** Sample the textured Stand GLB and paint its real colours onto the animated GLB. */
+function transferColours(animRoot, standRoot) {
+  standRoot.updateMatrixWorld(true);
+  animRoot.updateMatrixWorld(true);
+  let standMesh = null;
+  standRoot.traverse((o) => {
+    if (!standMesh && o.isMesh && o.material?.map?.image && o.geometry?.attributes?.uv) standMesh = o;
   });
+  let animMesh = null;
+  animRoot.traverse((o) => { if (!animMesh && o.isMesh && o.geometry?.attributes?.position) animMesh = o; });
+  if (!standMesh || !animMesh) return paintFallback(animMesh);
+
+  const img = standMesh.material.map.image;
+  const cw = Math.min(1024, img.width || 512), ch = Math.min(1024, img.height || 512);
+  const canvas = document.createElement('canvas'); canvas.width = cw; canvas.height = ch;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, cw, ch);
+  const pixels = ctx.getImageData(0, 0, cw, ch).data;
+
+  const sp = standMesh.geometry.attributes.position;
+  const suv = standMesh.geometry.attributes.uv;
+  const idx = standMesh.geometry.index;
+  const triCount = idx ? idx.count / 3 : sp.count / 3;
+  const sv = new T.Vector3();
+
+  // Align stand model (centred around y=0) to animated model (feet at y=0).
+  let minY = Infinity;
+  for (let i = 0; i < sp.count; i++) {
+    sv.fromBufferAttribute(sp, i).applyMatrix4(standMesh.matrixWorld);
+    if (sv.y < minY) minY = sv.y;
+  }
+  const yShift = -minY;
+
+  const cell = 0.05, inv = 1 / cell;
+  const fine = new Map(), coarse = new Map();
+  const maxSamples = Math.ceil(triCount) * 3;
+  const sx = new Float32Array(maxSamples), sy = new Float32Array(maxSamples), sz = new Float32Array(maxSamples);
+  const sr = new Float32Array(maxSamples), sg = new Float32Array(maxSamples), sb = new Float32Array(maxSamples);
+  const color = new T.Color();
+  let n = 0;
+  const store = (x, y, z, u, v) => {
+    const px = Math.max(0, Math.min(cw - 1, Math.round((((u % 1) + 1) % 1) * (cw - 1))));
+    const vv = ((v % 1) + 1) % 1;
+    const py = Math.max(0, Math.min(ch - 1, Math.round((standMesh.material.map.flipY ? 1 - vv : vv) * (ch - 1))));
+    const o = (py * cw + px) * 4;
+    // sRGB -> linear for vertex colours.
+    color.setRGB(pixels[o] / 255, pixels[o + 1] / 255, pixels[o + 2] / 255, T.SRGBColorSpace);
+    const k = n++;
+    sx[k] = x; sy[k] = y; sz[k] = z; sr[k] = color.r; sg[k] = color.g; sb[k] = color.b;
+    const key = `${Math.floor(x * inv)},${Math.floor(y * inv)},${Math.floor(z * inv)}`;
+    if (!fine.has(key)) fine.set(key, []);
+    fine.get(key).push(k);
+    const ck = `${Math.floor(x * 5)},${Math.floor(y * 5)},${Math.floor(z * 5)}`;
+    if (!coarse.has(ck)) coarse.set(ck, []);
+    coarse.get(ck).push(k);
+  };
+
+  const getV = (i) => {
+    const k = idx ? idx.getX(i) : i;
+    sv.fromBufferAttribute(sp, k).applyMatrix4(standMesh.matrixWorld);
+    return [sv.x, sv.y + yShift, sv.z, suv.getX(k), suv.getY(k)];
+  };
+  // Three samples per triangle (centroid + 2 offsets) give dense coverage.
+  for (let t = 0; t < triCount; t++) {
+    const a = getV(t * 3), b = getV(t * 3 + 1), c = getV(t * 3 + 2);
+    store((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3,
+      (a[3] + b[3] + c[3]) / 3, (a[4] + b[4] + c[4]) / 3);
+    store(a[0] * 0.6 + b[0] * 0.2 + c[0] * 0.2, a[1] * 0.6 + b[1] * 0.2 + c[1] * 0.2, a[2] * 0.6 + b[2] * 0.2 + c[2] * 0.2,
+      a[3] * 0.6 + b[3] * 0.2 + c[3] * 0.2, a[4] * 0.6 + b[4] * 0.2 + c[4] * 0.2);
+    store(b[0] * 0.6 + a[0] * 0.2 + c[0] * 0.2, b[1] * 0.6 + a[1] * 0.2 + c[1] * 0.2, b[2] * 0.6 + a[2] * 0.2 + c[2] * 0.2,
+      b[3] * 0.6 + a[3] * 0.2 + c[3] * 0.2, b[4] * 0.6 + a[4] * 0.2 + c[4] * 0.2);
+  }
+
+  const ap = animMesh.geometry.attributes.position;
+  const colors = new Float32Array(ap.count * 3);
+  const am = animMesh.matrixWorld;
+  let last = 0;
+  for (let i = 0; i < ap.count; i++) {
+    sv.fromBufferAttribute(ap, i).applyMatrix4(am);
+    const x = sv.x, y = sv.y, z = sv.z;
+    let best = -1, bestD = 1e9;
+    const cx = Math.floor(x * inv), cy = Math.floor(y * inv), cz = Math.floor(z * inv);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+      const list = fine.get(`${cx + dx},${cy + dy},${cz + dz}`);
+      if (!list) continue;
+      for (let j = 0; j < list.length; j++) {
+        const p = list[j];
+        const ex = sx[p] - x, ey = sy[p] - y, ez = sz[p] - z;
+        const d = ex * ex + ey * ey + ez * ez;
+        if (d < bestD) { bestD = d; best = p; }
+      }
+    }
+    if (best < 0) {
+      const ck = `${Math.floor(x * 5)},${Math.floor(y * 5)},${Math.floor(z * 5)}`;
+      const list = coarse.get(ck);
+      if (list) for (let j = 0; j < list.length; j++) {
+        const p = list[j];
+        const ex = sx[p] - x, ey = sy[p] - y, ez = sz[p] - z;
+        const d = ex * ex + ey * ey + ez * ez;
+        if (d < bestD) { bestD = d; best = p; }
+      }
+    }
+    if (best >= 0) { colors[i * 3] = sr[best]; colors[i * 3 + 1] = sg[best]; colors[i * 3 + 2] = sb[best]; }
+    else { colors[i * 3] = last || 0.9; colors[i * 3 + 1] = last || 0.85; colors[i * 3 + 2] = last || 0.72; }
+    last = (last * 7 + colors[i * 3]) / 8;
+  }
+  animMesh.geometry.setAttribute('color', new T.BufferAttribute(colors, 3));
+  animMesh.material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.02, side: T.DoubleSide });
+}
+
+function paintFallback(mesh) {
+  if (!mesh) return;
+  const pos = mesh.geometry.attributes.position;
+  const colors = new Float32Array(pos.count * 3).fill(0.9);
+  mesh.geometry.setAttribute('color', new T.BufferAttribute(colors, 3));
+  mesh.material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, side: T.DoubleSide });
 }
 
 /** Clone the skinned GLB with its own animation mixer and bone lookup. */
@@ -67,20 +160,24 @@ export function createBakkarInstance() {
   if (!cache) return null;
   const group = cloneSkinned(cache.scene);
   const mixer = new T.AnimationMixer(group);
-  const bones = {};
-  group.traverse((o) => { if (o.isBone) bones[o.name] = o; });
+  const bones = {}, defaults = {};
+  group.traverse((o) => {
+    if (o.isBone) {
+      bones[o.name] = o;
+      defaults[o.name] = { x: o.rotation.x, y: o.rotation.y, z: o.rotation.z };
+    }
+  });
   const actions = {};
   for (const clip of cache.animations) actions[clip.name] = mixer.clipAction(clip);
-  return { group, mixer, bones, actions };
+  return { group, mixer, bones, defaults, actions };
 }
 
 /** Wooden rowboat mesh from the STL, ready to place on the waterline. */
 export function createBoatMesh() {
   if (!cache) return null;
-  const mesh = new T.Mesh(cache.boatGeo, new T.MeshStandardMaterial({
+  return new T.Mesh(cache.boatGeo, new T.MeshStandardMaterial({
     color: 0xa8703e, roughness: 0.86, metalness: 0.02, side: T.DoubleSide,
   }));
-  return mesh;
 }
 
 export function hasBakkarAssets() { return !!cache; }

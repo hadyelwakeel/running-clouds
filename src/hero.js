@@ -301,7 +301,7 @@ export function createHero(initialId = 'girl') {
   // The billboard must never be shown without a texture: an unloaded map renders
   // as a solid white square, which is what a slow sheet looked like on mobile.
   function syncMeshVisibility() {
-    const use3d = !!(bakkar3d && heroId === 'bakkar' && (mode === 'run' || mode === 'idle'));
+    const use3d = !!(bakkar3d && heroId === 'bakkar');
     mesh.visible = visible && !!material.map && !use3d;
     if (bakkar3d) bakkar3d.group.visible = visible && use3d;
     shadow.visible = visible;
@@ -335,12 +335,18 @@ export function createHero(initialId = 'girl') {
       }
     }
 
-    // 3D Bakkar GLB for running / idle (same palette as the 2D character).
-    // Jump, collision and win/loss keep the original 2D animations.
-    const useBakkar3D = !!(bakkar3d && heroId === 'bakkar' && (mode === 'run' || mode === 'idle'));
+    // 3D coloured Bakkar GLB for EVERY state so he never reverts to a 2D
+    // previous-character sprite when jumping, colliding or celebrating.
+    const useBakkar3D = !!(bakkar3d && heroId === 'bakkar');
     if (bakkar3d) bakkar3d.group.visible = useBakkar3D && visible;
     mesh.visible = visible && !useBakkar3D;
     if (useBakkar3D) {
+      if (locked) {
+        animTime += dt;
+        if (animTime / Math.max(0.001, animDuration) >= 1 && onAnimEnd) {
+          const cb = onAnimEnd; onAnimEnd = null; cb();
+        }
+      }
       if (camera) {
         root.getWorldPosition(_planePos);
         _camDir.copy(camera.position).sub(_planePos);
@@ -350,13 +356,47 @@ export function createHero(initialId = 'girl') {
       }
       const run = bakkar3d.actions.Running;
       const walk = bakkar3d.actions.Walking;
-      const active = mode === 'run' ? (run || walk) : (walk || run);
-      if (active) {
-        for (const a of [run, walk]) if (a && a !== active) a.stop();
-        if (!active.isRunning()) active.reset().play();
-        active.timeScale = mode === 'run' ? Math.max(0.6, Math.min(1.5, (state.speed || 0) / 7.8)) : 0.45;
+      const animated = mode === 'run' || mode === 'idle';
+      if (animated) {
+        const active = mode === 'run' ? (run || walk) : (walk || run);
+        if (active) {
+          for (const a of [run, walk]) if (a && a !== active) a.stop();
+          if (!active.isRunning()) active.reset().play();
+          active.timeScale = mode === 'run' ? Math.max(0.6, Math.min(1.5, (state.speed || 0) / 7.8)) : 0.45;
+        }
+        bakkar3d.mixer.update(dt);
+      } else {
+        if (run) run.stop();
+        if (walk) walk.stop();
+        bakkar3d.mixer.update(0);
+        const b = bakkar3d.bones, d = bakkar3d.defaults;
+        for (const name in d) {
+          const bone = b[name];
+          if (bone) bone.rotation.set(d[name].x, d[name].y, d[name].z);
+        }
+        const LA = b['mixamorig:LeftArm'], RA = b['mixamorig:RightArm'];
+        const LF = b['mixamorig:LeftForeArm'], RF = b['mixamorig:RightForeArm'];
+        const SP = b['mixamorig:Spine'];
+        if (mode === 'jump') {
+          // Arms lifted in a leap, legs tucked by the climb/descent velocity.
+          if (LA) LA.rotation.z = 0.9; if (RA) RA.rotation.z = -0.9;
+          if (LF) LF.rotation.x = -0.35; if (RF) RF.rotation.x = -0.35;
+          if (SP) SP.rotation.x = state.vy > 0 ? -0.14 : 0.12;
+          const UL = b['mixamorig:LeftUpLeg'], UR = b['mixamorig:RightUpLeg'];
+          if (UL) UL.rotation.x = -0.45; if (UR) UR.rotation.x = -0.3;
+        } else if (mode === 'collision') {
+          if (SP) SP.rotation.x = -0.45;
+          if (LA) LA.rotation.z = 1.0; if (RA) RA.rotation.z = -1.0;
+        } else if (mode === 'win') {
+          if (LA) { LA.rotation.z = 2.5; LA.rotation.x = -0.3; }
+          if (RA) { RA.rotation.z = -2.5; RA.rotation.x = -0.3; }
+          bakkar3d.group.position.y = Math.abs(Math.sin(animTime * 8)) * 0.12;
+        } else if (mode === 'loss') {
+          if (SP) SP.rotation.x = 0.65;
+          if (LA) LA.rotation.z = 0.25; if (RA) RA.rotation.z = -0.25;
+        }
+        if (mode !== 'win') bakkar3d.group.position.y = 0;
       }
-      bakkar3d.mixer.update(dt);
       return;
     }
 
@@ -492,7 +532,7 @@ export function createHero(initialId = 'girl') {
     bakkarRunTexture = null;
     setSheet('jump', 0);
     mesh.visible = true;
-    if (bakkar3d) bakkar3d.group.visible = false;
+    if (bakkar3d) { bakkar3d.group.visible = false; bakkar3d.group.position.y = 0; }
     shadow.visible = true;
     visible = true;
     mesh.rotation.set(0, 0, 0);
