@@ -2,7 +2,7 @@ import * as T from 'three';
 
 export const length = 720;
 export const lanes = [-3.4, 0, 3.4];
-export const sectionNames = ['بداية النهر', 'الضفاف الخضراء', 'كوبري قصر النيل', 'الكورنيش والقلعة'];
+export const sectionNames = ['بداية النهر', 'الضفاف الخضراء', 'منعطف النيل', 'الشاطئ الأخضر'];
 export const section = (d) => sectionNames[Math.min(3, Math.max(0, Math.floor(d / 180)))];
 
 const DIFF = {
@@ -39,19 +39,14 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     return out;
   };
   const [
-    boatTex, oarTex, waterTex, fishTex, houseTex, palmTex,
-    lampTex, bridgeTex, towerTex, citadelTex, feluccaTex, crocTex, refTex,
+    boatTex, oarTex, waterTex, fishTex, palmTex,
+    feluccaTex, crocTex, refTex,
   ] = await Promise.all([
     loadSet('boat16', 'boat_', 16),
     loadSet('oars', 'oar_', 8),
     loadSet('water', 'water_', 12),
     loadSet('fish', 'fish_', 16),
-    loadSet('house', 'house_', 16),
     loadSet('palm', 'palm_', 16),
-    loadSet('lamp-bench', 'lamp-bench_', 16),
-    loadSet('qasr-el-nil-bridge', 'qasr-el-nil-bridge_', 16),
-    loadSet('cairo-tower', 'cairo-tower_', 16),
-    loadSet('citadel', 'citadel_', 16),
     loadSet('felucca', 'felucca_', 16),
     loadSet('crocodile', 'crocodile_', 20),
     loadTex(baseUrl + 'map-original-from-video.png'),
@@ -59,8 +54,8 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   const first = (arr, idx = 0) => arr[idx] || arr.find(Boolean) || null;
   const mats = new Set(), geos = new Set(), textures = new Set();
   const trackTex = (t) => { if (t) textures.add(t); return t; };
-  [...boatTex, ...oarTex, ...waterTex, ...fishTex, ...houseTex, ...palmTex,
-   ...lampTex, ...bridgeTex, ...towerTex, ...citadelTex, ...feluccaTex, ...crocTex, refTex].forEach(trackTex);
+  [...boatTex, ...oarTex, ...waterTex, ...fishTex, ...palmTex,
+   ...feluccaTex, ...crocTex, refTex].forEach(trackTex);
 
   const root = new T.Group();
   const old = [scene.background, scene.fog];
@@ -76,23 +71,36 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   // Blue-green river with white foam streaks, matching map-original-from-video.png.
   const waterMat = new T.ShaderMaterial({
     uniforms: { t: clock.t },
-    vertexShader: `varying vec3 p;void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-    fragmentShader: `varying vec3 p;uniform float t;
+    vertexShader: `varying vec3 p;varying float h;uniform float t;
+    void main(){vec4 wp=modelMatrix*vec4(position,1.);p=wp.xyz;
+    h=sin(p.z*.9+t*2.6+sin(p.x*1.3+t)*1.2)*.045+sin(p.x*2.4-p.z*.7+t*1.7)*.03;
+    wp.y+=h;gl_Position=projectionMatrix*viewMatrix*wp;}`,
+    fragmentShader: `varying vec3 p;varying float h;uniform float t;
+    float hash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}
+    float noise(vec2 q){vec2 i=floor(q),f=fract(q);f=f*f*(3.-2.*f);
+    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
     void main(){
       float d=distance(cameraPosition,p);
-      float w=sin(p.z*.55+t*3.2+sin(p.x*.75+t*.8)*1.4)*.5+sin(p.z*1.3-t*2.1+p.x*.35)*.35+sin(p.x*1.9+p.z*.3+t)*.2;
-      float foam=smoothstep(.52,.95,w)*(.55+.45*sin(p.z*.18+t*.9));
-      float edge=smoothstep(5.5,10.5,abs(p.x));
-      float bankFoam=smoothstep(.35,.85,sin(p.z*.9+t*2.4+sin(p.x*.5))*.5+.5)*edge*.55;
-      vec3 deep=vec3(.075,.31,.34), mid=vec3(.14,.48,.48), light=vec3(.32,.62,.57);
-      vec3 c=mix(deep,mid,smoothstep(-.6,.6,w));
-      c=mix(c,light,smoothstep(2.,26.,d)*.5);
-      c=mix(c,vec3(.94,.97,.93),clamp(foam*.35+bankFoam,0.,.75));
-      c=mix(c,vec3(.84,.89,.81),smoothstep(55.,190.,d));
+      vec2 flow=vec2(p.x*1.4,p.z*.85+t*2.2);
+      float n1=noise(flow), n2=noise(flow*2.7+vec2(3.1,t*.7)), n3=noise(flow*6.5-vec2(0.,t*1.6));
+      float ripple=n1*.5+n2*.32+n3*.18;
+      vec3 deep=vec3(.035,.23,.27), mid=vec3(.07,.42,.44), shallow=vec3(.22,.62,.58);
+      vec3 c=mix(deep,mid,smoothstep(.25,.75,ripple));
+      float edge=smoothstep(4.5,11.,abs(p.x));
+      c=mix(c,shallow,edge*.55);
+      // sun glints: sharp sparkle on ripple crests
+      float glint=pow(smoothstep(.72,.98,n3)*smoothstep(.55,.9,n2),2.)*1.6;
+      c+=vec3(1.,.92,.72)*glint;
+      // moving foam flecks + shore foam line
+      float fleck=smoothstep(.86,.99,noise(flow*3.4+vec2(t*.5,0.)))*.5;
+      float shore=smoothstep(8.6,11.4,abs(p.x))*(.45+.55*sin(p.z*1.6+t*3.+sin(p.x*2.)));
+      c=mix(c,vec3(.96,.98,.95),clamp(fleck+shore*.55,0.,.8));
+      // sky reflection toward horizon
+      c=mix(c,vec3(.78,.86,.80),smoothstep(45.,210.,d)*.65);
       gl_FragColor=vec4(c,1.);
     }`,
   });
-  const water = new T.Mesh(new T.PlaneGeometry(30, 900), waterMat);
+  const water = new T.Mesh(new T.PlaneGeometry(24, 900, 48, 220), waterMat);
   water.rotation.x = -Math.PI / 2; water.position.set(0, -0.05, -360);
   root.add(water); mats.add(waterMat); geos.add(water.geometry);
 
@@ -126,30 +134,60 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     return mesh;
   }
 
-  // Banks, green hills and grey rocks along both shores.
-  const bank = [], trunks = [], canopies = [], hills = [], shoreRocks = [];
-  const green = [0x2e6b43, 0x3f7c4a, 0x578b47, 0x275a3c];
+  // Natural green banks: sandy waterline, grass slope, reeds, bushes,
+  // clustered trees (never flat mushroom canopies) and distant green hills.
+  const bank = [], sandEdge = [], trunks = [], canopies = [], hills = [], shoreRocks = [], reeds = [], bushes = [];
+  const green = [0x2e6b43, 0x3f7c4a, 0x578b47, 0x275a3c, 0x6a9a4e];
   for (let side of [-1, 1]) {
-    bank.push({ x: side * 27, y: -0.9, z: -360, sx: 46, sy: 1.8, sz: 900, c: 0x76965a });
-    for (let i = 0; i < 62; i++) {
-      const z = -10 - i * 11.8 - rand() * 5;
-      const x = side * (11.5 + rand() * 2.2);
-      shoreRocks.push({ x, y: -0.15 + rand() * 0.25, z, sx: 0.7 + rand() * 1.4, sy: 0.5 + rand() * 0.8, sz: 0.8 + rand() * 1.4, ry: rand() * 6, c: [0x7d8382, 0x929793, 0x696f70][i % 3] });
+    // sloping grass bank rising away from the water (rotated box)
+    bank.push({ x: side * 24, y: 0.4, z: -360, sx: 30, sy: 2.6, sz: 900, rz: side * -0.10, c: 0x5d8a4c });
+    bank.push({ x: side * 46, y: 1.6, z: -360, sx: 34, sy: 4.5, sz: 900, rz: side * -0.06, c: 0x4c7a48 });
+    // pale sandy strip exactly at the waterline
+    sandEdge.push({ x: side * 11.6, y: -0.12, z: -360, sx: 3.4, sy: 0.35, sz: 900, rz: side * -0.05, c: 0xdcc08d });
+    for (let i = 0; i < 70; i++) {
+      const z = -8 - i * 10.4 - rand() * 5;
+      const x = side * (10.6 + rand() * 1.6);
+      shoreRocks.push({ x, y: -0.12 + rand() * 0.22, z, sx: 0.6 + rand() * 1.2, sy: 0.45 + rand() * 0.7, sz: 0.7 + rand() * 1.2, ry: rand() * 6, c: [0x7d8382, 0x929793, 0x696f70][i % 3] });
     }
-    for (let i = 0; i < 46; i++) {
-      const z = -12 - i * 15.4 - rand() * 7;
-      const x = side * (13.8 + rand() * 5);
-      const h = 7 + rand() * 6;
-      trunks.push({ x, y: h / 2 - 0.2, z, sx: 0.32 + rand() * 0.25, sy: h, sz: 0.32 + rand() * 0.25, c: 0x6d5b3f });
-      canopies.push({ x, y: h, z, sx: 2.8 + rand() * 2.2, sy: 0.9 + rand() * 0.5, sz: 2.8 + rand() * 2.2, c: green[i % green.length] });
+    // reeds / papyrus tufts at the water edge
+    for (let i = 0; i < 130; i++) {
+      const z = -6 - i * 5.6 - rand() * 3;
+      const x = side * (10.1 + rand() * 1.1);
+      const h = 1.4 + rand() * 1.3;
+      reeds.push({ x, y: h / 2 - 0.1, z, sx: 0.16 + rand() * 0.14, sy: h, sz: 0.16 + rand() * 0.14, rz: (rand() - 0.5) * 0.22, c: [0x4a7d3a, 0x5d8f42, 0x3c6e38][i % 3] });
+    }
+    // round bushes on the grass slope
+    for (let i = 0; i < 80; i++) {
+      const z = -10 - i * 9.2 - rand() * 6;
+      const x = side * (13.5 + rand() * 7);
+      const r = 0.9 + rand() * 1.5;
+      bushes.push({ x, y: 0.5 + rand() * 0.8, z, sx: r, sy: r * 0.78, sz: r, ry: rand() * 6, c: green[i % green.length] });
+    }
+    // trees: tapered trunk + cluster of 3 offset crowns (organic, not mushroom)
+    for (let i = 0; i < 44; i++) {
+      const z = -14 - i * 16.2 - rand() * 8;
+      const x = side * (15 + rand() * 8);
+      const h = 6.5 + rand() * 5;
+      trunks.push({ x, y: h / 2, z, sx: 0.30 + rand() * 0.22, sy: h, sz: 0.30 + rand() * 0.22, rz: (rand() - 0.5) * 0.08, c: 0x6d5b3f });
+      for (let k = 0; k < 3; k++) {
+        const r = 1.7 + rand() * 1.3;
+        canopies.push({
+          x: x + (rand() - 0.5) * 2.4, y: h + 0.6 + rand() * 1.6, z: z + (rand() - 0.5) * 2.4,
+          sx: r, sy: r * (0.82 + rand() * 0.3), sz: r, ry: rand() * 6,
+          c: green[(i + k) % green.length],
+        });
+      }
     }
     for (let i = 0; i < 26; i++) {
       const z = -20 - i * 28 - rand() * 12;
-      hills.push({ x: side * (38 + rand() * 34), y: 7 + rand() * 12, z, sx: 18 + rand() * 16, sy: 16 + rand() * 18, sz: 22 + rand() * 18, c: [0x4f7a58, 0x668967, 0x416b52][i % 3] });
+      hills.push({ x: side * (42 + rand() * 36), y: 6 + rand() * 11, z, sx: 20 + rand() * 18, sy: 15 + rand() * 17, sz: 24 + rand() * 18, c: [0x4f7a58, 0x668967, 0x416b52][i % 3] });
     }
   }
-  makeInstanced(box, 0x76965a, bank);
+  makeInstanced(box, 0x5d8a4c, bank);
+  makeInstanced(box, 0xdcc08d, sandEdge);
   makeInstanced(dode, 0x7d8382, shoreRocks);
+  makeInstanced(cone, 0x4a7d3a, reeds);
+  makeInstanced(sph, 0x3f7c4a, bushes);
   makeInstanced(cyl, 0x6d5b3f, trunks);
   makeInstanced(sph, 0x3f7c4a, canopies);
   makeInstanced(cone, 0x4f7a58, hills);
@@ -165,27 +203,14 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     return { sp, mat };
   }
 
-  // Bank decorations: palms, Corniche houses, lamps & benches.
-  const palms = [], houses = [], lamps = [], feluccas = [], fishes = [];
+  // Bank decorations: palm trees on the green banks (no city, no landmarks).
+  const palms = [], feluccas = [], fishes = [];
   for (let side of [-1, 1]) {
     for (let i = 0; i < 26; i++) {
       const d = 25 + i * 26 + rand() * 10;
       const o = makeSprite(first(palmTex, [4, 6, 8, 9, 12, 14][i % 6]), [5.5 + rand() * 2.5, 7 + rand() * 3], { x: side * (11.5 + rand() * 2), y: 3.3, z: -d });
       o.sp.scale.x *= side < 0 ? -1 : 1;
       palms.push(o);
-    }
-    for (let i = 0; i < 13; i++) {
-      const d = 38 + i * 51 + rand() * 18;
-      const frame = side < 0 ? [5, 9, 13][i % 3] : [7, 11, 15][i % 3];
-      const o = makeSprite(first(houseTex, frame), [10 + rand() * 4, 11 + rand() * 5], { x: side * (19 + rand() * 5), y: 5, z: -d });
-      if (side < 0) o.sp.scale.x *= -1;
-      houses.push(o);
-    }
-    for (let i = 0; i < 18; i++) {
-      const d = 30 + i * 38 + rand() * 8;
-      const o = makeSprite(first(lampTex, [1, 5, 9, 15][i % 4]), [3.2, 3.6], { x: side * (10.8 + rand() * 0.8), y: 1.7, z: -d });
-      if (side < 0) o.sp.scale.x *= -1;
-      lamps.push(o);
     }
     for (let i = 0; i < 5; i++) {
       const d = 80 + i * 135 + rand() * 30;
@@ -204,14 +229,6 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     }
   }
 
-  // Landmarks that grow closer as the boat advances.
-  const bridge = makeSprite(first(bridgeTex, 0), [29, 12], { x: 0, y: 5.4, z: -360 });
-  const lionL = makeSprite(first(bridgeTex, 8), [3.6, 3.6], { x: -11.5, y: 1.7, z: -356 });
-  const lionR = makeSprite(first(bridgeTex, 8), [3.6, 3.6], { x: 11.5, y: 1.7, z: -356 });
-  lionR.sp.scale.x *= -1;
-  const tower = makeSprite(first(towerTex, 12), [17, 34], { x: 27, y: 16, z: -470 });
-  const citadel = makeSprite(first(citadelTex, 14), [34, 26], { x: -32, y: 12, z: -635 });
-
   // Wooden shore dock at the finish.
   const planks = [];
   for (let i = 0; i < 15; i++) {
@@ -225,10 +242,15 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   shoreSand.rotation.x = -Math.PI / 2; shoreSand.position.set(0, 0.02, -780);
   root.add(shoreSand); mats.add(shoreSand.material); geos.add(shoreSand.geometry);
 
-  // Player boat and oars (stern to camera => sprite rotated 180 deg).
-  const boat = makeSprite(first(boatTex, 0), [3.8, 3.8], { y: 0.5, renderOrder: 5 });
-  boat.mat.rotation = Math.PI;
-  const oars = makeSprite(first(oarTex, 4), [3.4, 3.4], { y: 0.35, z: 0.35, renderOrder: 4 });
+  // Player boat: boat_01/boat_02 are already stern-to-camera with one oar
+  // in the water on each side, so no sprite rotation and no extra oars
+  // (rotating 180deg would flip the hull upside down, and separate oar
+  // sprites on top of the baked-in pair would show four oars).
+  const boat = makeSprite(first(boatTex, 0), [2.55, 2.55], { y: 0.42, renderOrder: 5 });
+  const oarL = makeSprite(first(oarTex, 0), [1.9, 1.9], { y: 0.3, z: 0.35, renderOrder: 4 });
+  const oarR = makeSprite(first(oarTex, 0), [1.9, 1.9], { y: 0.3, z: 0.35, renderOrder: 4 });
+  oarL.sp.visible = false;
+  oarR.sp.visible = false;
   const wake = makeSprite(first(waterTex, 2), [3.4, 2.2], { y: 0.12, z: 1.7, renderOrder: 3 });
   const splash = makeSprite(first(waterTex, 5), [2.6, 2.6], { y: 0.2, z: 1.2, renderOrder: 6 });
   splash.sp.visible = false;
@@ -347,13 +369,21 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
 
     // Boat pose: alternating rowing / tilt / splash frames from boat16 & oars.
     rowPhase += dt * (slowT > 0 ? 5 : 9);
-    const rowFrame = hopY > 0.3 ? 12 : (Math.floor(rowPhase) % 2 === 0 ? 8 : 9);
+    // Alternate only the two matching stern-view frames (boat_01/boat_02);
+    // other boat16 frames are side/top views and would flicker the angle.
+    const rowFrame = Math.sin(rowPhase * 1.55) > 0 ? 0 : 1;
     boat.mat.map = first(boatTex, rowFrame) || first(boatTex, 0);
-    boat.mat.rotation = Math.PI + tilt * 0.16 + Math.sin(time * 3.2) * 0.02;
-    boat.sp.position.set(laneX + (shakeT > 0 ? Math.sin(time * 45) * 0.14 : 0), 0.5 + hopY, -distance + 0.55);
-    oars.sp.position.set(laneX, 0.35 + hopY, -distance + 0.9);
-    oars.mat.map = first(oarTex, Math.floor(rowPhase) % 2 === 0 ? 4 : 5);
-    oars.sp.scale.x = (Math.floor(rowPhase) % 2 === 0 ? 1 : -1) * 3.4;
+    boat.mat.rotation = tilt * 0.16 + Math.sin(time * 3.2) * 0.02;
+    boat.sp.position.set(laneX + (shakeT > 0 ? Math.sin(time * 45) * 0.14 : 0), 0.42 + hopY + Math.sin(time * 2.6) * 0.05, -distance + 0.55);
+    // Alternating rowing: left oar dips while right lifts, and vice versa.
+    const rowSin = Math.sin(rowPhase * 1.55);
+    const dipL = Math.max(0, rowSin), dipR = Math.max(0, -rowSin);
+    oarL.sp.position.set(laneX - 1.35, 0.42 + hopY - dipL * 0.34, -distance + 0.85 + rowSin * 0.22);
+    oarR.sp.position.set(laneX + 1.35, 0.42 + hopY - dipR * 0.34, -distance + 0.85 - rowSin * 0.22);
+    oarL.mat.rotation = -0.55 - dipL * 0.5;
+    oarR.mat.rotation = 0.55 + dipR * 0.5;
+    oarL.mat.map = first(oarTex, dipL > 0.55 ? 6 : 0);
+    oarR.mat.map = first(oarTex, dipR > 0.55 ? 6 : 0);
     wake.sp.position.set(laneX, 0.12, -distance + 2.2);
     wake.sp.scale.set(3.2 + Math.sin(time * 8) * 0.35, 2.1 + Math.sin(time * 6) * 0.25, 1);
     wake.mat.map = first(waterTex, 2 + (Math.floor(time * 8) % 3));
@@ -461,7 +491,7 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     if (docked) {
       finished = true;
       boat.sp.position.set(0, 0.35, -712);
-      oars.sp.visible = false;
+      oarL.sp.visible = false; oarR.sp.visible = false;
       wake.sp.visible = false;
     }
 
