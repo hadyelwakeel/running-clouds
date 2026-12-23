@@ -1878,9 +1878,9 @@ let chapterSwitchToken = 0;
         if (!hero.isLocked() && hero.mode !== 'idle') hero.play('idle', { force: true });
         hero.setVisible(invulnerable <= 0 || invulnerable > 1.2 || Math.sin(elapsed * 34) > -0.35);
         hero.group.scale.setScalar(0.42);
-        hero.group.position.set(player.pos.x, 0.85 + player.pos.y + Math.sin(elapsed * 4.5) * 0.02, player.pos.z + 0.38);
+        hero.group.position.set(player.pos.x, 0.85 + player.pos.y + Math.sin(elapsed * 4.5) * 0.02, player.pos.z + 0.38 + ev.stroke * 0.1);
         hero.group.rotation.y = 0;
-        hero.group.rotation.z = Math.sin(elapsed * 4.5) * 0.055;
+        hero.group.rotation.z = -ev.stroke * 0.10 + Math.sin(elapsed * 1.9) * 0.02;
         hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: false, viewSector: 'back', moveRight: 0 }, camera);
       }
     } else {

@@ -61,20 +61,48 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   const root = new T.Group();
   const old = [scene.background, scene.fog];
   scene.add(root);
-  scene.background = new T.Color(0xd8e6d2);
-  scene.fog = new T.FogExp2(0xdbe5cf, 0.0085);
+  scene.background = new T.Color(0x8fc4e8);
+  scene.fog = new T.FogExp2(0xc9dec9, 0.0068);
 
   const sun = new T.DirectionalLight(0xffe6b8, 1.25); sun.position.set(-45, 75, 30); root.add(sun);
   const amb = new T.AmbientLight(0xeaf3e0, 0.78); root.add(amb);
   const hemi = new T.HemisphereLight(0xf5f3d6, 0x2d5a4c, 0.55); root.add(hemi);
 
   const clock = { t: { value: 0 } };
-  // Blue-green river with white foam streaks, matching map-original-from-video.png.
+  // Warm blue sky with soft clouds and golden horizon light (reference look).
+  const skyMat = new T.ShaderMaterial({
+    side: T.BackSide, depthWrite: false,
+    vertexShader: `varying vec3 v;void main(){v=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader: `varying vec3 v;
+    float hash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}
+    float noise(vec2 q){vec2 i=floor(q),f=fract(q);f=f*f*(3.-2.*f);
+    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
+    void main(){
+      float h=max(v.y,0.);
+      vec3 top=vec3(.22,.55,.85), mid=vec3(.56,.78,.94), hor=vec3(1.,.88,.72);
+      vec3 c=mix(hor,mid,smoothstep(0.,.25,h));
+      c=mix(c,top,smoothstep(.2,.85,h));
+      // warm sun glow upper-left
+      float s=max(dot(v,normalize(vec3(-.45,.35,-.82))),0.);
+      c+=vec3(1.,.85,.55)*pow(s,22.)*.65+vec3(1.,.9,.68)*pow(s,4.)*.16;
+      // soft clouds
+      vec2 u=v.xz/(v.y+.35)*2.2;
+      float cl=noise(u)*.55+noise(u*2.3+3.1)*.3+noise(u*5.1)*.15;
+      float cloud=smoothstep(.56,.78,cl)*smoothstep(.04,.28,h);
+      c=mix(c,vec3(1.,.97,.9),cloud*.72);
+      gl_FragColor=vec4(c,1.);
+    }`,
+  });
+  const sky = new T.Mesh(new T.SphereGeometry(420, 32, 18), skyMat);
+  root.add(sky); mats.add(skyMat); geos.add(sky.geometry);
+
+  // Realistic Nile water: deep blue swells, green shallows at the banks,
+  // golden sun glints on wave crests and soft white foam (no flat dash flecks).
   const waterMat = new T.ShaderMaterial({
     uniforms: { t: clock.t },
     vertexShader: `varying vec3 p;varying float h;uniform float t;
     void main(){vec4 wp=modelMatrix*vec4(position,1.);p=wp.xyz;
-    h=sin(p.z*.9+t*2.6+sin(p.x*1.3+t)*1.2)*.045+sin(p.x*2.4-p.z*.7+t*1.7)*.03;
+    h=sin(p.z*.85+t*2.3+sin(p.x*.7+t*.4)*1.4)*.075+sin(p.x*2.1-p.z*.55+t*1.5)*.035;
     wp.y+=h;gl_Position=projectionMatrix*viewMatrix*wp;}`,
     fragmentShader: `varying vec3 p;varying float h;uniform float t;
     float hash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}
@@ -82,22 +110,26 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
     void main(){
       float d=distance(cameraPosition,p);
-      vec2 flow=vec2(p.x*1.4,p.z*.85+t*2.2);
-      float n1=noise(flow), n2=noise(flow*2.7+vec2(3.1,t*.7)), n3=noise(flow*6.5-vec2(0.,t*1.6));
-      float ripple=n1*.5+n2*.32+n3*.18;
-      vec3 deep=vec3(.035,.23,.27), mid=vec3(.07,.42,.44), shallow=vec3(.22,.62,.58);
-      vec3 c=mix(deep,mid,smoothstep(.25,.75,ripple));
-      float edge=smoothstep(4.5,11.,abs(p.x));
-      c=mix(c,shallow,edge*.55);
-      // sun glints: sharp sparkle on ripple crests
-      float glint=pow(smoothstep(.72,.98,n3)*smoothstep(.55,.9,n2),2.)*1.6;
-      c+=vec3(1.,.92,.72)*glint;
-      // moving foam flecks + shore foam line
-      float fleck=smoothstep(.86,.99,noise(flow*3.4+vec2(t*.5,0.)))*.5;
-      float shore=smoothstep(8.6,11.4,abs(p.x))*(.45+.55*sin(p.z*1.6+t*3.+sin(p.x*2.)));
-      c=mix(c,vec3(.96,.98,.95),clamp(fleck+shore*.55,0.,.8));
-      // sky reflection toward horizon
-      c=mix(c,vec3(.78,.86,.80),smoothstep(45.,210.,d)*.65);
+      vec2 uv=vec2(p.x*1.15,p.z*.9+t*2.9);
+      // Layered directional swells + small wind ripples
+      float w1=sin(uv.y*1.05+sin(uv.x*.55)*1.3)*.5+.5;
+      float w2=sin(uv.y*2.2-uv.x*.75+t*.9)*.5+.5;
+      float n1=noise(uv*.48),n2=noise(uv*1.7+vec2(t*.2,0.)),n3=noise(uv*4.3-vec2(0.,t*.7));
+      float ripple=w1*.34+w2*.2+n1*.2+n2*.16+n3*.1;
+      vec3 deep=vec3(.025,.20,.31),mid=vec3(.06,.39,.50),shallow=vec3(.12,.50,.46);
+      vec3 c=mix(deep,mid,smoothstep(.22,.78,ripple));
+      float edge=smoothstep(4.2,10.8,abs(p.x));
+      c=mix(c,shallow,edge*.58);
+      // Golden sun glints concentrated on wave crests, upper-left sun path
+      float sunLane=1.-smoothstep(1.,9.,abs(p.x+3.5));
+      float crest=smoothstep(.62,.92,ripple)*pow(n3,1.5);
+      c+=vec3(1.,.84,.52)*crest*(.45+1.55*sunLane);
+      // Soft white foam only on the sharpest crests and along the banks
+      float foam=smoothstep(.84,.98,w2*.45+n3*.55)*.22;
+      float shore=smoothstep(8.6,11.2,abs(p.x))*(.45+.55*sin(p.z*1.5+t*2.8+sin(p.x*2.)))*.45;
+      c=mix(c,vec3(.96,.98,.96),clamp(foam+shore,0.,.62));
+      // Warm hazy reflection toward the horizon
+      c=mix(c,vec3(.70,.82,.86),smoothstep(55.,210.,d)*.55);
       gl_FragColor=vec4(c,1.);
     }`,
   });
@@ -243,32 +275,94 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   shoreSand.rotation.x = -Math.PI / 2; shoreSand.position.set(0, 0.02, -780);
   root.add(shoreSand); mats.add(shoreSand.material); geos.add(shoreSand.geometry);
 
-  // Bakkar's 16 isolated rowing frames already contain the seated boy, the
-  // wooden hull and BOTH oars. Two blended sprites crossfade between adjacent
-  // frames so arms + oars move as one unit without snapping or hand detachment.
+  // GPU rowing warp: rotates the arm+oar regions around the shoulder/oarlock
+  // pivots while the hull stays steady. Because hands, forearms and oars share
+  // the same rotation, the hands stay glued to the handles at every frame and
+  // the blades visibly dip into the water on the pull and lift on recovery.
+  const warpVert = `varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
+  const warpFrag = `varying vec2 vUv;
+  uniform sampler2D mapA,mapB;
+  uniform float blend,stroke,pull,lean,pivotX,pivotY,swing,scaleY;
+  void main(){
+    vec2 uv=vec2(vUv.x, scaleY<0. ? 1.-vUv.y : vUv.y);
+    // Whole-body lean: forward on reach (stroke<0), back on the pull (stroke>0),
+    // pivoting around the boat's waterline.
+    vec2 p=uv-vec2(.5,.055);
+    float cl=cos(lean),sl=sin(lean);
+    p=mat2(cl,-sl,sl,cl)*p+vec2(.5,.055);
+    // Full rowing cycle for BOTH arms + oars as one rigid unit around the
+    // shoulders: reach forward/out, then sweep back + bend inward toward the
+    // chest with the blade dipping into the water. Hands stay on the handles.
+    float side=sign(p.x-.5);
+    float mask=smoothstep(.06,.20,abs(p.x-.5))*smoothstep(.06,.20,p.y);
+    vec2 pivot=vec2(.5+side*pivotX,pivotY);
+    vec2 q=p-pivot;
+    float a=-side*stroke*swing*mask;
+    float ca=cos(a),sa=sin(a);
+    q=mat2(ca,-sa,sa,ca)*q;
+    // Elbow bend: hands + forearms + oar handles move inward and down together.
+    q.x-=side*pull*0.085*mask;
+    q.y-=pull*0.065*mask;
+    vec2 suv=clamp(pivot+q,0.,1.);
+    vec4 ca4=texture2D(mapA,suv),cb4=texture2D(mapB,suv);
+    gl_FragColor=mix(ca4,cb4,blend);
+    #include <colorspace_fragment>
+  }`;
+  function makeWarpedMesh(texA, texB, w, h, renderOrder) {
+    const mat = new T.ShaderMaterial({
+      uniforms: {
+        mapA: { value: texA }, mapB: { value: texB || texA },
+        blend: { value: 0 }, stroke: { value: 0 }, pull: { value: 0 }, lean: { value: 0 },
+        pivotX: { value: 0.12 }, pivotY: { value: 0.54 },
+        swing: { value: 0.44 }, scaleY: { value: h },
+      },
+      vertexShader: warpVert, fragmentShader: warpFrag,
+      transparent: true, depthWrite: false, side: T.DoubleSide,
+    });
+    mats.add(mat);
+    const mesh = new T.Mesh(new T.PlaneGeometry(w, Math.abs(h)), mat);
+    mesh.renderOrder = renderOrder;
+    root.add(mesh);
+    geos.add(mesh.geometry);
+    return { mesh, mat };
+  }
+
+  // Bakkar's rowing frames: boy, hull and both oars in one composite.
   // In bakkar_row_01..04 the hull bottom sits at ~0.947 of the canvas height;
   // anchoring that bottom just above y=0 puts the waterline at the outer hull.
   const COMPO_SCALE = 2.4, COMPO_BOTTOM = 0.447;
-  const compoA = makeSprite(first(rowTex, 0), [COMPO_SCALE, COMPO_SCALE], { y: 0.05 + COMPO_BOTTOM * COMPO_SCALE, renderOrder: 11 });
-  const compoB = makeSprite(first(rowTex, 1), [COMPO_SCALE, COMPO_SCALE], { y: 0.05 + COMPO_BOTTOM * COMPO_SCALE, renderOrder: 11 });
-  compoB.sp.visible = false;
+  const compo = makeWarpedMesh(first(rowTex, 0), first(rowTex, 1), COMPO_SCALE, COMPO_SCALE, 11);
+  compo.mesh.visible = false;
 
-  // Other heroes (Sofi, Bobo): boat_01/02 mirrored VERTICALLY (scale.y < 0),
-  // never rotated 180deg, so the pointed bow points away while the hull stays
-  // upright. Boat renderOrder 12 > hero 10 lets the hull hide the legs, so only
-  // the upper body shows above the gunwale and nothing dips into the water.
+  // Other heroes (Sofi, Bobo): boat_01/02 mirrored VERTICALLY (scaleY < 0),
+  // never rotated 180deg, so the bow points away while the hull stays upright.
+  // renderOrder 12 > hero 10 lets the hull hide the legs above the waterline.
   const BOAT_SCALE = 2.5, BOAT_BOTTOM = 0.38;
-  const boat = makeSprite(first(boatTex, 0), [BOAT_SCALE, -BOAT_SCALE], { y: 0.05 + BOAT_BOTTOM * BOAT_SCALE, renderOrder: 12 });
+  const boat = makeWarpedMesh(first(boatTex, 0), first(boatTex, 1), BOAT_SCALE, -BOAT_SCALE, 12);
+  boat.mat.uniforms.pivotX.value = 0.22;
+  boat.mat.uniforms.pivotY.value = 0.48;
+  boat.mat.uniforms.swing.value = 0.34;
+  boat.mesh.visible = false;
   const oarL = makeSprite(first(oarTex, 0), [1.9, 1.9], { renderOrder: 4 });
   const oarR = makeSprite(first(oarTex, 0), [1.9, 1.9], { renderOrder: 4 });
   oarL.sp.visible = false;
   oarR.sp.visible = false;
 
-  // Foam + small whirlpool where each oar blade dips into the water.
+  // Foam splash, small whirlpool and expanding ripple ring where each oar blade
+  // enters the water, so the pull is clearly visible on the surface.
   const bladeL = makeSprite(first(waterTex, 1), [1.4, 1.4], { y: 0.1, renderOrder: 7 });
   const bladeR = makeSprite(first(waterTex, 1), [1.4, 1.4], { y: 0.1, renderOrder: 7 });
   const swirlL = makeSprite(first(waterTex, 0), [1.2, 1.2], { y: 0.09, renderOrder: 6 });
   const swirlR = makeSprite(first(waterTex, 0), [1.2, 1.2], { y: 0.09, renderOrder: 6 });
+  const ringGeo = new T.RingGeometry(0.34, 0.42, 20);
+  const ringMat = new T.MeshBasicMaterial({ color: 0xf2fbff, transparent: true, opacity: 0.5, depthWrite: false, side: T.DoubleSide });
+  geos.add(ringGeo); mats.add(ringMat);
+  const ringL = new T.Mesh(ringGeo, ringMat.clone()), ringR = new T.Mesh(ringGeo, ringMat.clone());
+  for (const r of [ringL, ringR]) {
+    r.rotation.x = -Math.PI / 2; r.position.y = 0.075; r.renderOrder = 5;
+    r.visible = false; root.add(r);
+    mats.add(r.material);
+  }
 
   const wake = makeSprite(first(waterTex, 2), [2.2, 1.5], { y: 0.12, z: 1.7, renderOrder: 3 });
   const wakeSwirl = makeSprite(first(waterTex, 6), [1.5, 1.5], { y: 0.1, z: 2.0, renderOrder: 3 });
@@ -352,18 +446,18 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     score = 0; finished = false; docked = false; splashT = 0; strokePhase = 0; rowPhase = 0;
     monster.sp.visible = false; warnWhirl.sp.visible = false; warnBubbles.sp.visible = false;
     chaser.sp.visible = false; splash.sp.visible = false;
-    compoA.sp.visible = usesRowingFrames();
-    compoB.sp.visible = false;
-    boat.sp.visible = !usesRowingFrames();
+    compo.mesh.visible = usesRowingFrames();
+    boat.mesh.visible = !usesRowingFrames();
     bladeL.sp.visible = false; bladeR.sp.visible = false;
     swirlL.sp.visible = false; swirlR.sp.visible = false;
+    ringL.visible = false; ringR.visible = false;
     for (let i = 0; i < coinMeshes.length; i++) coinMeshes[i].visible = true;
     for (const r of riverRocks) r.hit = false;
     playerPos.set(0, 0, 0);
   }
 
   function stepBoat(dt, input, time) {
-    if (finished || dt <= 0) return { distance, score, hitMonster: false, hitRock: false, docked, finished };
+    if (finished || dt <= 0) return { distance, score, hitMonster: false, hitRock: false, docked, finished, stroke: 0 };
     dt = Math.min(dt, 0.05);
     clock.t.value = time;
     laneCooldown = Math.max(0, laneCooldown - dt);
@@ -399,7 +493,7 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     const waveBob = Math.sin(time * 2.4) * 0.055 + Math.sin(time * 4.1 + laneX * 0.4) * 0.028;
     const waveRoll = Math.sin(time * 1.9 + laneX * 0.3) * 0.055 + Math.sin(time * 3.3) * 0.02;
     const bob = waveBob + pull * 0.03;
-    const lean = waveRoll + tilt * 0.2 + stroke * 0.055;
+    const lean = waveRoll + tilt * 0.2 - stroke * 0.075;
     speed = profile.speed * (slowT > 0 ? 0.55 : 1);
     if (distance < 710) distance += (speed + pull * 0.6) * dt;
     if (distance >= 710) { distance = 710; docked = true; }
@@ -407,48 +501,55 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     const shakeX = shakeT > 0 ? Math.sin(time * 45) * 0.12 : 0;
 
     const useRows = usesRowingFrames();
-    compoA.sp.visible = useRows && !docked;
-    compoB.sp.visible = useRows && !docked && strokePhase > 0;
-    boat.sp.visible = !useRows && !docked;
+    compo.mesh.visible = useRows && !docked;
+    boat.mesh.visible = !useRows && !docked;
     if (useRows) {
-      // Crossfade adjacent rowing frames 01-04 so the arms and oars sweep
-      // smoothly forward (reach) and back (pull) as ONE unit, hands on handles.
+      // Warp rotates both arms + oars around the shoulders in sync with the
+      // frame crossfade: hands stay on the handles, blades dip and pull water.
       const f = (strokePhase / (Math.PI * 2)) * 4;
       const i0 = ((Math.floor(f) % 4) + 4) % 4;
       const i1 = (i0 + 1) % 4;
-      const blend = f - Math.floor(f);
-      compoA.mat.map = first(rowTex, i0) || first(rowTex, 0);
-      compoB.mat.map = first(rowTex, i1) || first(rowTex, 0);
-      compoA.mat.opacity = 1 - blend;
-      compoB.mat.opacity = blend;
-      compoA.mat.rotation = lean;
-      compoB.mat.rotation = lean;
-      const cy = 0.05 + COMPO_BOTTOM * COMPO_SCALE + hopY + bob;
-      compoA.sp.position.set(laneX + shakeX, cy, -distance + 0.4);
-      compoB.sp.position.set(laneX + shakeX, cy, -distance + 0.4);
+      compo.mat.uniforms.mapA.value = first(rowTex, i0) || first(rowTex, 0);
+      compo.mat.uniforms.mapB.value = first(rowTex, i1) || first(rowTex, 0);
+      compo.mat.uniforms.blend.value = f - Math.floor(f);
+      compo.mat.uniforms.stroke.value = stroke;
+      compo.mat.uniforms.pull.value = pull;
+      compo.mat.uniforms.lean.value = lean;
+      compo.mesh.position.set(laneX + shakeX, 0.05 + COMPO_BOTTOM * COMPO_SCALE + hopY + bob, -distance + 0.4);
     } else {
-      // Other heroes: upright vertically-mirrored hull (bow away, stern to
-      // camera) drawn over the seated hero billboard so only the upper body
-      // shows above the gunwale and never dips into the water.
-      const frame = stroke > 0 ? 0 : 1;
-      boat.mat.map = first(boatTex, frame) || first(boatTex, 0);
-      boat.mat.rotation = lean;
-      boat.sp.position.set(laneX + shakeX, 0.05 + BOAT_BOTTOM * BOAT_SCALE + hopY + bob, -distance + 0.4);
-      boat.sp.scale.set(BOAT_SCALE, -BOAT_SCALE, 1);
+      // Other heroes: upright vertically-mirrored hull with oars swept by the
+      // same warp, drawn over the seated hero so only the upper body shows.
+      boat.mat.uniforms.mapA.value = first(boatTex, stroke > 0 ? 0 : 1) || first(boatTex, 0);
+      boat.mat.uniforms.mapB.value = first(boatTex, stroke > 0 ? 1 : 0) || first(boatTex, 0);
+      boat.mat.uniforms.blend.value = Math.abs(stroke);
+      boat.mat.uniforms.stroke.value = stroke;
+      boat.mat.uniforms.pull.value = pull;
+      boat.mat.uniforms.lean.value = lean;
+      boat.mesh.position.set(laneX + shakeX, 0.05 + BOAT_BOTTOM * BOAT_SCALE + hopY + bob, -distance + 0.4);
     }
 
-    // Oar blades dip into the water on the pull, leaving foam + a small whirlpool.
-    const bladeX = useRows ? 1.02 : 0.92;
+    // Oar blades dip in (catch), sweep backward through the water (pull) and
+    // lift out (recovery): foam splash + swirl + expanding ripple ring follow
+    // the blade so the stroke reads clearly on the surface.
+    const bladeX = useRows ? 1.05 : 0.95;
     for (const side of [-1, 1]) {
       const foam = side < 0 ? bladeL : bladeR;
       const swirl = side < 0 ? swirlL : swirlR;
-      foam.sp.visible = pull > 0.18 && !docked;
-      swirl.sp.visible = pull > 0.18 && !docked;
-      foam.sp.position.set(laneX + side * bladeX, 0.08 + hopY * 0.25, -distance + 0.75 - pull * 0.25);
-      swirl.sp.position.set(laneX + side * bladeX, 0.07, -distance + 0.72 - pull * 0.22);
-      const s = 0.5 + pull * 0.75;
+      const ring = side < 0 ? ringL : ringR;
+      const inWater = pull > 0.15 && !docked;
+      foam.sp.visible = inWater;
+      swirl.sp.visible = inWater;
+      ring.visible = inWater;
+      // Blade sweeps backward (+Z, toward stern) during the pull.
+      const bladeZ = -distance + 0.35 + pull * 0.95;
+      foam.sp.position.set(laneX + side * (bladeX - pull * 0.12), 0.09 + hopY * 0.25, bladeZ);
+      swirl.sp.position.set(laneX + side * bladeX, 0.075, bladeZ + 0.12);
+      ring.position.set(laneX + side * bladeX, 0.07, bladeZ + 0.06);
+      const s = 0.45 + pull * 0.95;
       foam.sp.scale.set(s, s, 1);
-      swirl.sp.scale.set(s * 0.75, s * 0.75, 1);
+      swirl.sp.scale.set(s * 0.85, s * 0.85, 1);
+      ring.scale.setScalar(0.6 + pull * 1.7);
+      ring.material.opacity = pull * 0.55;
       foam.mat.map = first(waterTex, pull > 0.6 ? 5 : 1);
       swirl.mat.map = first(waterTex, pull > 0.5 ? 0 : 6);
     }
@@ -562,16 +663,16 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
 
     if (docked) {
       finished = true;
-      compoA.sp.visible = false;
-      compoB.sp.visible = false;
-      boat.sp.visible = false;
+      compo.mesh.visible = false;
+      boat.mesh.visible = false;
       bladeL.sp.visible = false; bladeR.sp.visible = false;
       swirlL.sp.visible = false; swirlR.sp.visible = false;
+      ringL.visible = false; ringR.visible = false;
       wake.sp.visible = false;
       wakeSwirl.sp.visible = false;
     }
 
-    return { distance, score, hitMonster, hitRock, docked, finished };
+    return { distance, score, hitMonster, hitRock, docked, finished, stroke };
   }
 
   function updateVisuals(time) {
