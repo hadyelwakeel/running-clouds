@@ -187,7 +187,9 @@ const magnificCache = {};
 const MAGNIFIC_CONFIG = {
   bakkar: { file: 'Bakkar_Magnific_Run_Idle_Jump_Hit.glb', scale: 2.05 / 1.7 },
   girl:   { file: 'Sofi_Run_Idle_Jump_Hit.glb',            scale: 2.05 / 1.2 },
-  bobo:   { file: 'Bobo_Run_Idle_Jump_Hit.glb',            scale: 2.05 / 1.7, jumpFile: 'Bobo_Jump_Arms_Open.glb' },
+  // Bobo: use the arms-open jump GLB as the base model/Jump, and pull
+  // Run/Idle/Hit from the main Bobo GLB.
+  bobo:   { file: 'Bobo_Jump_Arms_Open.glb',               scale: 2.05 / 1.7, extraAnimFile: 'Bobo_Run_Idle_Jump_Hit.glb' },
 };
 
 export async function loadMagnificHero(heroId, baseUrl = '/assets/') {
@@ -198,7 +200,28 @@ export async function loadMagnificHero(heroId, baseUrl = '/assets/') {
   // Keep the model's own baked texture/colours intact.
   gltf.scene.traverse((o) => { if (o.isMesh && o.material) o.material.side = T.DoubleSide; });
   let animations = gltf.animations || [];
-  // Optional dedicated jump clip (e.g. Bobo arms-open jump).
+
+  // Optional extra animation source (e.g. Bobo: base is arms-open jump GLB,
+  // Run/Idle/Hit come from the main GLB).
+  if (cfg.extraAnimFile) {
+    try {
+      const extra = await new GLTFLoader().loadAsync(baseUrl + cfg.extraAnimFile);
+      const extraAnims = extra.animations || [];
+      const byName = new Map(animations.map((a) => [a.name, a]));
+      // Normalize the base clip name to Jump if it's the only/primary one.
+      if (!byName.has('Jump') && animations.length === 1) {
+        animations[0].name = 'Jump';
+        byName.clear(); byName.set('Jump', animations[0]);
+      }
+      for (const a of extraAnims) {
+        if (!byName.has(a.name)) byName.set(a.name, a);
+      }
+      // Ensure we have a Jump: prefer the one already present (from base file).
+      animations = [...byName.values()];
+    } catch (err) { console.warn('[hero3d] extra anim load failed', heroId, err); }
+  }
+
+  // Optional dedicated jump clip override.
   if (cfg.jumpFile) {
     try {
       const j = await new GLTFLoader().loadAsync(baseUrl + cfg.jumpFile);
@@ -207,7 +230,7 @@ export async function loadMagnificHero(heroId, baseUrl = '/assets/') {
         jumpClip.name = 'Jump';
         animations = animations.filter((a) => a.name !== 'Jump').concat([jumpClip]);
       }
-    } catch { /* keep default Jump */ }
+    } catch (err) { console.warn('[hero3d] jump override failed', heroId, err); }
   }
   magnificCache[heroId] = { scene: gltf.scene, animations, scale: cfg.scale };
   return magnificCache[heroId];
