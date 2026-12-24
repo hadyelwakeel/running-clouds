@@ -348,7 +348,7 @@ export function createHero(initialId = 'girl') {
       _camDir.copy(camera.position).sub(_planePos);
       _camDir.y = 0;
       if (_camDir.lengthSq() > 0.0001) {
-        mesh.rotation.y = Math.atan2(_camDir.x, _camDir.z);
+        mesh.rotation.y = Math.atan2(_camDir.x, _camDir.z) - root.rotation.y;
       }
     }
 
@@ -366,7 +366,11 @@ export function createHero(initialId = 'girl') {
         }
       }
       const gb = hero3d.group;
-      if (camera) {
+      if (state.useHeading) {
+        // Free-heading chapters (Al-Muizz): the root faces movement direction;
+        // the model's +Z front is turned to align with the root's -Z forward.
+        gb.rotation.y = Math.PI;
+      } else if (camera) {
         root.getWorldPosition(_planePos);
         _camDir.copy(camera.position).sub(_planePos);
         _camDir.y = 0;

@@ -159,8 +159,12 @@ let chapterSwitchToken = 0;
   let muizzLoadToken = 0;
   let muizzRun = null;
   let muizzMoteGroup = null;
-  let muizzMoteMeshes = [];
+  let muizzMoteMesh = null;
+  let muizzMoteVisible = [];
+  const muizzMoteDummy = new THREE.Object3D();
   let muizzMotesCollected = 0;
+  let muizzRewardsOpened = 0;
+  let muizzShortcutsUsed = 0;
   let muizzFinishArmed = false;
 
   function chapterLength() { return chapter === 'muizz' ? Muizz.length : chapter === 'nile' ? Nile.length : chapter === 'cairo' ? Giza.length : chapter === 'aswan' ? Aswan.length : GOAL_DISTANCE; }
@@ -353,29 +357,42 @@ let chapterSwitchToken = 0;
   function collectMuizzMotesNear(px, py, pz) {
     if (!muizzRun) return;
     let got = 0;
+    let touched = false;
+    const r2 = 1.4 * 1.4;
     for (let i = 0; i < Muizz.motes.length; i++) {
-      const mesh = muizzMoteMeshes[i];
-      if (!mesh || !mesh.visible) continue;
+      if (!muizzMoteVisible[i]) continue;
       const m = Muizz.motes[i];
+      if (Math.abs(m.x - px) > 1.5 || Math.abs(m.z - pz) > 1.5) continue;
       const dx = m.x - px;
-      const dy = (m.y + 0.2) - py;
+      const dy = m.y - py;
       const dz = m.z - pz;
-      if ((dx * dx + dy * dy + dz * dz) < (1.35 * 1.35)) {
+      if ((dx * dx + dy * dy + dz * dz) < r2) {
         if (muizzRun.collect(m.id)) {
-          mesh.visible = false;
+          muizzMoteVisible[i] = false;
+          writeMuizzMote(i, false);
+          touched = true;
           muizzMotesCollected = muizzRun.score;
           got++;
           audio.collect();
         }
       }
     }
+    if (touched && muizzMoteMesh) muizzMoteMesh.instanceMatrix.needsUpdate = true;
     if (got > 0) {
       ui.moteNow.textContent = String(muizzMotesCollected);
       ui.motesCard.classList.remove('pop');
       void ui.motesCard.offsetWidth;
       ui.motesCard.classList.add('pop');
-      if (muizzMotesCollected === Muizz.motes.length) showToast('All coins collected!', 'gold', 2200);
-      else showToast(`+${got} coin${got > 1 ? 's' : ''}`, 'gold', 900);
+      if (muizzMotesCollected === Muizz.motes.length) showToast('All gold coins collected!', 'gold', 2200);
+      else showToast(`+${got} gold coin${got > 1 ? 's' : ''}`, 'gold', 900);
+      const ready = muizzRun.claimReadyRewards();
+      for (const lane of ready) {
+        if (muizzLevel && muizzLevel.openReward(lane.id)) {
+          muizzRewardsOpened++;
+          flashScreen('radial-gradient(circle at 50% 55%, rgba(255,224,138,0.65), rgba(160,105,20,0.2))', 0.5, 520);
+          showToast(`Treasure chest unlocked - ${lane.label}!`, 'gold', 2200);
+        }
+      }
     }
   }
 
@@ -469,6 +486,8 @@ let chapterSwitchToken = 0;
     difficultyOptions: document.getElementById('difficultyOptions'),
     difficultyButtons: Array.from(document.querySelectorAll('.difficulty-btn[data-difficulty]')),
     rotateBtn: document.getElementById('rotateBtn'),
+    muizzWarn: $('muizzWarn'),
+    muizzWarnText: $('muizzWarnText'),
   };
 
   // ————————————————————————————— State —————————————————————————————
@@ -552,6 +571,17 @@ let chapterSwitchToken = 0;
     });
   }
 
+  function rashidaShouldShow() {
+    return selectedHero === 'bakkar' && chapter !== 'nile';
+  }
+
+  function syncRashidaVisibility() {
+    if (!rashida) return;
+    const on = rashidaShouldShow();
+    if (rashida.mesh) rashida.mesh.visible = on;
+    if (rashida.shadow) rashida.shadow.visible = on;
+  }
+
   function selectHero(id, opts = {}) {
     if (!heroDefs[id]) return;
     selectedHero = id;
@@ -559,10 +589,11 @@ let chapterSwitchToken = 0;
     syncHeroCards();
     hero.setHero(id);
     if (nileLevel && nileLevel.setHero) nileLevel.setHero(id);
-    // Rashida only walks with Bakkar.
-    const goatOn = id === 'bakkar';
-    rashida.mesh.visible = goatOn;
-    rashida.shadow.visible = goatOn;
+    // Rashida only walks with Bakkar, and never on the Nile River chapter.
+    syncRashidaVisibility();
+    if (rashida.mesh.visible && state === 'title') {
+      rashida.reset(player.pos.x, player.pos.y, player.pos.z, player.heading);
+    }
     hero.preloadHero(id).then(() => {
       if (selectedHero === id) hero.play(hero.mode || 'idle', { force: true, restart: true });
     }).catch(() => {});
@@ -664,7 +695,10 @@ let chapterSwitchToken = 0;
     return { d: parseInt(storageGet(k.d, '0'), 10) || 0, m: parseInt(storageGet(k.m, '0'), 10) || 0 };
   }
   function updateRashida(dt) {
-    if (selectedHero !== 'bakkar') return;
+    if (!rashidaShouldShow()) {
+      if (rashida.mesh.visible || rashida.shadow.visible) syncRashidaVisibility();
+      return;
+    }
     rashida.update(dt, player, camera, elapsed);
     rashidaBleatCooldown = Math.max(0, rashidaBleatCooldown - dt);
     bakkarCallRashidaCooldown = Math.max(0, bakkarCallRashidaCooldown - dt);
@@ -722,10 +756,13 @@ let chapterSwitchToken = 0;
       const span = ui.nextChapterBtn.querySelector('span');
       if (span) span.textContent = nextLabel;
     }
-    if (ui.startMotes) ui.startMotes.innerHTML = `<b>${chapterTotalMotes()}</b> sun motes`;
+    if (ui.startMotes) ui.startMotes.innerHTML = chapter === 'muizz' ? `<b>${chapterTotalMotes()}</b> gold coins` : `<b>${chapterTotalMotes()}</b> sun motes`;
     if (ui.moteTotal) ui.moteTotal.textContent = `/ ${chapterTotalMotes()}`;
+    const missionTotal = document.querySelector('.mission-numbers span');
+    if (missionTotal) missionTotal.textContent = `/ ${Math.round(chapterLength())} m`;
+    if (ui.progress) ui.progress.setAttribute('aria-valuemax', String(Math.round(chapterLength())));
     const motesLabel = document.querySelector('.motes-card .hud-label');
-    if (motesLabel) motesLabel.textContent = chapter === 'nile' ? 'Gold coins' : 'Sun motes';
+    if (motesLabel) motesLabel.textContent = (chapter === 'nile' || chapter === 'muizz') ? 'Gold coins' : 'Sun motes';
     const chapterMeta = CHAPTER_META[chapter] || CHAPTER_META.skyway;
     const brandSub = document.querySelector('#topbar .brand-sub');
     if (brandSub) brandSub.textContent = chapterMeta.bar;
@@ -771,6 +808,22 @@ let chapterSwitchToken = 0;
         ui.bossDiff.textContent = boss.difficulty === 'hard' ? 'HARD' : boss.difficulty === 'beginner' ? 'EASY' : 'MEDIUM';
       }
     }
+    if (ui.muizzWarn) {
+      let warnText = '';
+      if (chapter === 'muizz' && state === 'playing' && muizzLevel) {
+        const o = muizzLevel.nearestObstacleAhead(player.pos.x, player.pos.z, 14);
+        if (o) {
+          const side = o.side === 'left' ? 'left' : o.side === 'right' ? 'right' : 'center';
+          warnText = `${o.label} ahead - ${Math.max(1, Math.round(o.distance))} m - ${side} - jump!`;
+        }
+      }
+      if (warnText) {
+        if (ui.muizzWarnText.textContent !== warnText) ui.muizzWarnText.textContent = warnText;
+        ui.muizzWarn.classList.add('show');
+      } else {
+        ui.muizzWarn.classList.remove('show');
+      }
+    }
   }
 
   function clearTransientUi() {
@@ -778,6 +831,7 @@ let chapterSwitchToken = 0;
     window.clearTimeout(tutorialTimer);
     ui.toast.classList.remove('show');
     ui.tutorial.classList.remove('dim');
+    if (ui.muizzWarn) ui.muizzWarn.classList.remove('show');
   }
 
   // ————————————————————————————— Run lifecycle —————————————————————————————
@@ -828,18 +882,19 @@ let chapterSwitchToken = 0;
     }
     if (chapter === 'muizz') {
       const sx = 0;
-      const sz = -1.2;
-      const sy = muizzLevel ? muizzLevel.groundAt(sx, sz) : 0.5;
+      const sz = 1.2;
+      const sy = muizzLevel ? muizzLevel.groundAt(sx, sz) : 0;
       player.pos.set(sx, sy, sz);
       player.vel.set(0, 0, 0);
       player.grounded = true;
       player.heading = 0;
       player.headingTarget = 0;
-      player.island = { index: 0, cx: 0, cz: sz, surfaceY: sy };
+      player.island = null;
       player.speed = 0;
       player.landImpact = 0;
       checkpoint.islandIndex = 0;
       checkpoint.x = sx; checkpoint.z = sz; checkpoint.y = sy;
+      cam.focus.set(sx, sy + 1.25, sz);
       hero.group.position.copy(player.pos);
       hero.group.rotation.y = 0;
       hero.setVisible(true);
@@ -908,7 +963,8 @@ let chapterSwitchToken = 0;
     pressed.clear();
     clearTransientUi();
     resetPlayerToStart();
-    rashida.reset(player.pos.x, player.pos.y, player.pos.z, player.heading);
+    if (rashidaShouldShow()) rashida.reset(player.pos.x, player.pos.y, player.pos.z, player.heading);
+    syncRashidaVisibility();
     shownDistance = -1;
     shownMotes = -1;
     shownProgress = -1;
@@ -920,6 +976,13 @@ let chapterSwitchToken = 0;
     cam.targetPitch = 0.24;
     cam.yaw = 0.32;
     cam.targetYaw = 0;
+    if (chapter === 'muizz') {
+      cam.yaw = 0;
+      cam.targetYaw = 0;
+      cam.pitch = 0.24;
+      cam.targetPitch = 0.24;
+      cam.focus.set(player.pos.x, player.pos.y + 1.25, player.pos.z);
+    }
   }
 
   function disposeAswanLevel() {
@@ -963,7 +1026,7 @@ let chapterSwitchToken = 0;
     if (aswanMoteGroup) aswanMoteGroup.visible = isAswan;
     if (gizaMoteGroup) gizaMoteGroup.visible = isGiza;
     if (muizzMoteGroup) muizzMoteGroup.visible = isMuizz;
-    if (rashida && rashida.mesh) rashida.mesh.visible = !(isNile || isMuizz);
+    syncRashidaVisibility();
     hero.group.scale.setScalar(1);
     hero.setNileMode(isNile);
     if (!isAswan && !isGiza && !isNile && !isMuizz) {
@@ -1017,25 +1080,100 @@ let chapterSwitchToken = 0;
     }
   }
 
-  function makeMuizzMoteVisuals() {
-    if (muizzMoteGroup) { scene.remove(muizzMoteGroup); muizzMoteGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); }
-    muizzMoteGroup = new THREE.Group();
-    muizzMoteMeshes = [];
-    const geo = new THREE.SphereGeometry(0.28, 10, 10);
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffd36a });
-    for (const m of Muizz.motes) {
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(m.x, m.y, m.z);
-      muizzMoteGroup.add(mesh);
-      muizzMoteMeshes.push(mesh);
-    }
-    scene.add(muizzMoteGroup);
+  function writeMuizzMote(i, visible) {
+    if (!muizzMoteMesh) return;
+    const m = Muizz.motes[i];
+    if (!m) return;
+    muizzMoteDummy.position.set(m.x, m.y, m.z);
+    muizzMoteDummy.rotation.set(0, 0, 0);
+    muizzMoteDummy.scale.setScalar(visible ? 1 : 0.0001);
+    muizzMoteDummy.updateMatrix();
+    muizzMoteMesh.setMatrixAt(i, muizzMoteDummy.matrix);
   }
+
+  function animateMuizzMotes(elapsed) {
+    if (!muizzMoteMesh) return;
+    const n = Muizz.motes.length;
+    for (let i = 0; i < n; i++) {
+      if (!muizzMoteVisible[i]) continue;
+      const m = Muizz.motes[i];
+      muizzMoteDummy.position.set(m.x, m.y + Math.sin(elapsed * 2.2 + i * 0.35) * 0.09, m.z);
+      muizzMoteDummy.rotation.set(0, elapsed * 2.6 + i * 0.45, 0);
+      muizzMoteDummy.scale.setScalar(1);
+      muizzMoteDummy.updateMatrix();
+      muizzMoteMesh.setMatrixAt(i, muizzMoteDummy.matrix);
+    }
+    muizzMoteMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  function makeMuizzMoteVisuals() {
+    if (muizzMoteMesh) {
+      scene.remove(muizzMoteMesh);
+      muizzMoteMesh.geometry?.dispose?.();
+      muizzMoteMesh.material?.dispose?.();
+      muizzMoteMesh = null;
+    }
+    muizzMoteGroup = null;
+    muizzMoteVisible = [];
+    const n = Muizz.motes.length;
+    const geo = new THREE.CylinderGeometry(0.21, 0.21, 0.065, 16);
+    geo.rotateX(Math.PI / 2);
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xffd15a,
+      emissive: 0xff9d1c,
+      emissiveIntensity: 0.6,
+      metalness: 0.65,
+      roughness: 0.3,
+    });
+    const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, n));
+    mesh.name = 'muizz-coins';
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    muizzMoteMesh = mesh;
+    muizzMoteGroup = mesh;
+    for (let i = 0; i < n; i++) {
+      muizzMoteVisible[i] = true;
+      writeMuizzMote(i, true);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    scene.add(mesh);
+  }
+
   function resetMuizzRunState() {
     muizzRun = Muizz.newMuizzRun();
     muizzMotesCollected = 0;
+    muizzRewardsOpened = 0;
+    muizzShortcutsUsed = 0;
     muizzFinishArmed = false;
-    if (muizzMoteMeshes) for (const m of muizzMoteMeshes) m.visible = true;
+    if (muizzLevel && typeof muizzLevel.resetRewards === 'function') muizzLevel.resetRewards();
+    if (muizzMoteMesh) {
+      for (let i = 0; i < Muizz.motes.length; i++) {
+        muizzMoteVisible[i] = true;
+        writeMuizzMote(i, true);
+      }
+      muizzMoteMesh.instanceMatrix.needsUpdate = true;
+    }
+    if (ui.muizzWarn) ui.muizzWarn.classList.remove('show');
+  }
+
+  function disposeMuizzLevel() {
+    muizzLoadToken++;
+    if (ui.muizzWarn) ui.muizzWarn.classList.remove('show');
+    if (muizzLevel && typeof muizzLevel.dispose === 'function') {
+      try { muizzLevel.dispose(); } catch (e) { console.warn('Muizz dispose failed', e); }
+    }
+    muizzLevel = null;
+    muizzRun = null;
+    if (muizzMoteMesh) {
+      scene.remove(muizzMoteMesh);
+      muizzMoteMesh.geometry?.dispose?.();
+      muizzMoteMesh.material?.dispose?.();
+      muizzMoteMesh = null;
+    }
+    muizzMoteGroup = null;
+    muizzMoteVisible = [];
   }
 
   async function loadMuizzChapter() {
@@ -1132,6 +1270,7 @@ let chapterSwitchToken = 0;
       return false;
     }
     const token = ++chapterSwitchToken;
+    if (next !== 'muizz' && (muizzLevel || muizzLoadToken)) disposeMuizzLevel();
     chapter = next;
     if (persist) storageSet(STORAGE_CHAPTER, chapter);
     syncChapterUi();
@@ -1356,6 +1495,12 @@ let chapterSwitchToken = 0;
       else ui.winCopy.textContent = 'You reached Abu Simbel. Return to gather more sun motes along the river islands.';
       if (kicker) kicker.textContent = 'Chapter II Complete';
       if (h2) h2.innerHTML = 'The Nile<br><em>welcomes you.</em>';
+    } else if (chapter === 'muizz') {
+      if (ratio >= 0.9) ui.winCopy.textContent = 'You crossed Al-Muizz Street and reached Al-Hakim Mosque. The old city glows with every gold coin.';
+      else if (ratio >= 0.55) ui.winCopy.textContent = 'Al-Hakim Mosque welcomes you. Side lanes still hide treasure chests and gold coins for another run.';
+      else ui.winCopy.textContent = 'You reached Al-Hakim Mosque. Explore the side lanes and gather more gold coins next time.';
+      if (kicker) kicker.textContent = 'Chapter V Complete';
+      if (h2) h2.innerHTML = 'Al-Muizz<br><em>welcomes you.</em>';
     } else {
       if (ratio >= 0.9) ui.winCopy.textContent = 'Every mote of evening light followed you home. The sky feels a little brighter now.';
       else if (ratio >= 0.55) ui.winCopy.textContent = 'Evening opens into a wider sky. You carried most of the lost light safely through the gate.';
@@ -1363,15 +1508,16 @@ let chapterSwitchToken = 0;
       if (kicker) kicker.textContent = 'Journey Complete';
       if (h2) h2.innerHTML = 'You reached<br><em>the far sky.</em>';
     }
+    const winUnit = (chapter === 'muizz' || chapter === 'nile') ? 'coins' : 'motes';
     if (newDistanceBest || newMotesBest) {
       ui.winBest.classList.remove('neutral');
       const parts = [];
       if (newDistanceBest) parts.push(`New best distance: ${distanceScore} m`);
-      if (newMotesBest) parts.push(`${collected} motes`);
+      if (newMotesBest) parts.push(`${collected} ${winUnit}`);
       ui.winBest.textContent = parts.join('  |  ');
     } else {
       ui.winBest.classList.add('neutral');
-      ui.winBest.textContent = `Personal best: ${Math.round(prev.d)} m / ${prev.m} motes`;
+      ui.winBest.textContent = `Personal best: ${Math.round(prev.d)} m / ${prev.m} ${winUnit}`;
     }
     if (ui.nextChapterBtn) {
       const showNext = (chapter === 'skyway' && Aswan.isAswanUnlocked()) || (chapter === 'aswan' && Giza.isCairoUnlocked());
@@ -2068,26 +2214,31 @@ let chapterSwitchToken = 0;
       const nx = player.pos.x + player.vel.x * dt;
       const nz = player.pos.z + player.vel.z * dt;
       if (chapter === 'muizz' && muizzLevel) {
-        // Free movement inside the street with simple stall/building blockers.
-        const clampX = (v) => Math.max(-2.6, Math.min(2.6, v));
-        const clampZ = (v) => Math.max(-56.2, Math.min(1.2, v));
-        let tx = clampX(nx);
-        let tz = clampZ(nz);
-        if (muizzLevel.collide(tx, tz, 0.34)) {
-          // Axis-separated slide so the player can move along walls/stalls.
-          const tryX = clampX(nx);
-          const tryZ = clampZ(player.pos.z);
-          const canX = !muizzLevel.collide(tryX, tryZ, 0.34);
-          const tryX2 = clampX(player.pos.x);
-          const tryZ2 = clampZ(nz);
-          const canZ = !muizzLevel.collide(tryX2, tryZ2, 0.34);
-          if (canX) { tx = tryX; tz = tryZ; player.vel.z *= 0.25; }
-          else if (canZ) { tx = tryX2; tz = tryZ2; player.vel.x *= 0.25; }
+        // Free movement across the whole walkable street and side lanes.
+        const feetY = player.pos.y;
+        let tx = nx;
+        let tz = nz;
+        if (muizzLevel.collide(tx, tz, 0.34, feetY)) {
+          const canX = !muizzLevel.collide(nx, player.pos.z, 0.34, feetY);
+          const canZ = !muizzLevel.collide(player.pos.x, nz, 0.34, feetY);
+          if (canX) { tx = nx; tz = player.pos.z; player.vel.z *= 0.25; }
+          else if (canZ) { tx = player.pos.x; tz = nz; player.vel.x *= 0.25; }
           else { tx = player.pos.x; tz = player.pos.z; player.vel.x *= 0.2; player.vel.z *= 0.2; }
         }
-        player.pos.x = tx;
-        player.pos.z = tz;
-        player.pos.y = muizzLevel.groundAt(player.pos.x, player.pos.z);
+        const support = muizzLevel.groundAt(tx, tz);
+        if (support < feetY - 0.28) {
+          // Stepped off a crate/cart top: start falling instead of snapping down.
+          player.pos.x = tx;
+          player.pos.z = tz;
+          player.grounded = false;
+          player.vel.y = 0;
+          player.island = null;
+          coyote = 0.1;
+        } else {
+          player.pos.x = tx;
+          player.pos.z = tz;
+          player.pos.y = support;
+        }
       } else {
         const ground = (chapter === 'cairo') ? gizaGroundAt(nx, nz, EDGE_MARGIN)
           : (chapter === 'aswan') ? aswanGroundAt(nx, nz, EDGE_MARGIN)
@@ -2123,13 +2274,27 @@ let chapterSwitchToken = 0;
       if (player.vel.y < -32) player.vel.y = -32;
 
       const prevY = player.pos.y;
-      player.pos.x += player.vel.x * dt;
-      player.pos.z += player.vel.z * dt;
+      let airX = player.pos.x + player.vel.x * dt;
+      let airZ = player.pos.z + player.vel.z * dt;
+      if (chapter === 'muizz' && muizzLevel) {
+        const feetY = player.pos.y;
+        if (muizzLevel.collide(airX, airZ, 0.34, feetY)) {
+          if (!muizzLevel.collide(airX, player.pos.z, 0.34, feetY)) { airZ = player.pos.z; player.vel.z *= 0.3; }
+          else if (!muizzLevel.collide(player.pos.x, airZ, 0.34, feetY)) { airX = player.pos.x; player.vel.x *= 0.3; }
+          else { airX = player.pos.x; airZ = player.pos.z; player.vel.x *= 0.2; player.vel.z *= 0.2; }
+        }
+      }
+      player.pos.x = airX;
+      player.pos.z = airZ;
       player.pos.y += player.vel.y * dt;
 
       if (player.vel.y <= 0 && player.pos.y < 6) {
-        const ground = (chapter === 'muizz' && muizzLevel) ? { ok: Math.abs(player.pos.x) <= 2.8 && player.pos.z <= 2 && player.pos.z >= -58, y: muizzLevel.groundAt(player.pos.x, player.pos.z), surfaceY: muizzLevel.groundAt(player.pos.x, player.pos.z) } : (chapter === 'cairo') ? gizaGroundAt(player.pos.x, player.pos.z, EDGE_MARGIN) : (chapter === 'aswan') ? aswanGroundAt(player.pos.x, player.pos.z, EDGE_MARGIN) : sampleGround(world.islands, player.pos.x, player.pos.z, EDGE_MARGIN);
-        if (ground && prevY >= ground.y - 0.06 && player.pos.y <= ground.y) {
+        const muizzSupport = (chapter === 'muizz' && muizzLevel) ? muizzLevel.groundAt(player.pos.x, player.pos.z) : 0;
+        const ground = (chapter === 'muizz' && muizzLevel)
+          ? { ok: true, y: muizzSupport, surfaceY: muizzSupport, island: null }
+          : (chapter === 'cairo') ? gizaGroundAt(player.pos.x, player.pos.z, EDGE_MARGIN) : (chapter === 'aswan') ? aswanGroundAt(player.pos.x, player.pos.z, EDGE_MARGIN) : sampleGround(world.islands, player.pos.x, player.pos.z, EDGE_MARGIN);
+        const landSnap = chapter === 'muizz' ? 0.22 : 0.06;
+        if (ground && prevY >= ground.y - landSnap && player.pos.y <= ground.y) {
           const impact = -player.vel.y;
           player.pos.y = ground.y;
           player.vel.y = 0;
@@ -2148,13 +2313,38 @@ let chapterSwitchToken = 0;
       }
     }
 
-    // ——— Rotation ———
+    // --- Rotation ---
     const turnRate = player.grounded ? 14 : 8;
     player.heading = dampAngle(player.heading, player.headingTarget, turnRate, dt);
     hero.group.rotation.y = player.heading;
     hero.group.position.copy(player.pos);
 
-    // ——— Checkpoint ———
+    // --- Al-Muizz shortcut portals ---
+    if (chapter === 'muizz' && muizzLevel) {
+      const sc = muizzLevel.checkShortcut(player.pos.x, player.pos.z);
+      if (sc) {
+        player.pos.set(sc.x, muizzLevel.groundAt(sc.x, sc.z), sc.z);
+        player.vel.set(0, 0, 0);
+        player.grounded = true;
+        player.heading = 0;
+        player.headingTarget = 0;
+        player.island = null;
+        jumpBuffer = 0;
+        coyote = 0;
+        cam.focus.set(player.pos.x, player.pos.y + 1.25, player.pos.z);
+        cam.yaw = 0;
+        cam.targetYaw = 0;
+        cam.lastLookTime = elapsed;
+        muizzShortcutsUsed++;
+        hero.group.position.copy(player.pos);
+        hero.group.rotation.y = 0;
+        maxDistance = Math.max(maxDistance, clamp(-player.pos.z, 0, chapterLength()));
+        flashScreen('radial-gradient(circle at 50% 55%, rgba(140,240,255,0.7), rgba(20,90,150,0.22))', 0.55, 480);
+        showToast(`Shortcut! ${sc.skipMeters} m ahead`, 'gold', 2000);
+      }
+    }
+
+    // --- Checkpoint ---
     if (player.grounded && player.island && player.island.index > checkpoint.islandIndex) {
       if (chapter === 'aswan' || chapter === 'cairo') {
         // Flat rectangular platforms: islandSurfaceY() is for Skyway's round islands
@@ -2190,13 +2380,7 @@ let chapterSwitchToken = 0;
       }
     } else if (chapter === 'muizz') {
       collectMuizzMotesNear(pcx, pcy, pcz);
-      for (let i = 0; i < muizzMoteMeshes.length; i++) {
-        const g = muizzMoteMeshes[i];
-        if (!g || !g.visible) continue;
-        const m = Muizz.motes[i];
-        g.position.y = m.y + Math.sin(elapsed * 2.2 + i * 0.35) * 0.08;
-        g.rotation.y += dt * 0.8;
-      }
+      animateMuizzMotes(elapsed);
     } else {
       const collectR2 = COLLECT_RADIUS * COLLECT_RADIUS;
       for (let i = 0; i < world.motes.length; i++) {
@@ -2526,7 +2710,7 @@ let chapterSwitchToken = 0;
       audio.playSfx(SOFI_LAUGH_SRC, { volume: 0.72 });
     }
 
-    if (selectedHero === 'bakkar') {
+    if (selectedHero === 'bakkar' && chapter !== 'nile') {
       for (const m of [200, 500, 650]) {
         if (!bakkarCallMilestones[m] && maxDistance >= m) {
           bakkarCallMilestones[m] = true;
@@ -2537,7 +2721,13 @@ let chapterSwitchToken = 0;
 
     if (!hasShownOpeningToast && runTime > 0.75) {
       hasShownOpeningToast = true;
-      showToast(chapter === 'cairo' ? 'Follow the sun motes across the Giza desert to the pyramids' : chapter === 'aswan' ? 'Follow the sun motes along the Nile to Abu Simbel' : 'Follow the sun motes to the golden gate', 'gold', 2600);
+      showToast(
+        chapter === 'muizz' ? 'Collect gold coins, try the side lanes, and reach Al-Hakim Mosque'
+          : chapter === 'cairo' ? 'Follow the sun motes across the Giza desert to the pyramids'
+          : chapter === 'aswan' ? 'Follow the sun motes along the Nile to Abu Simbel'
+          : 'Follow the sun motes to the golden gate',
+        'gold', 2600,
+      );
     }
     if (chapter === 'skyway' && !hasSeenWispMessage && player.pos.z < world.islands[7].cz + 7.5) {
       hasSeenWispMessage = true;
@@ -2588,11 +2778,21 @@ let chapterSwitchToken = 0;
     const aspect = camera.aspect;
 
     if (titleMode) {
-      cam.targetYaw = 0.36 + Math.sin(elapsed * 0.13) * 0.24;
-      cam.targetPitch = 0.21 + Math.sin(elapsed * 0.1) * 0.028;
+      if (chapter === 'muizz') {
+        cam.targetYaw = 0.18 + Math.sin(elapsed * 0.13) * 0.08;
+        cam.targetPitch = 0.2 + Math.sin(elapsed * 0.1) * 0.022;
+      } else {
+        cam.targetYaw = 0.36 + Math.sin(elapsed * 0.13) * 0.24;
+        cam.targetPitch = 0.21 + Math.sin(elapsed * 0.1) * 0.028;
+      }
     } else if (celebrateMode) {
-      cam.targetYaw += dt * 0.16;
-      cam.targetPitch = 0.23;
+      if (chapter === 'muizz') {
+        cam.targetYaw = dampAngle(cam.targetYaw, 0, 2.5, dt);
+        cam.targetPitch = 0.23;
+      } else {
+        cam.targetYaw += dt * 0.16;
+        cam.targetPitch = 0.23;
+      }
     }
 
     cam.yaw = dampAngle(cam.yaw, cam.targetYaw, titleMode ? 1.6 : 11, dt);
@@ -2613,17 +2813,16 @@ let chapterSwitchToken = 0;
       cam.focus.z + Math.cos(cam.yaw) * cp * cam.dist,
     );
 
-    // Keep the lens just above the terrain even at low pitch (Nile has open water).
-    if (chapter !== 'nile') {
+    if (chapter === 'muizz' && muizzLevel) {
+      // Keep the camera inside the walkable street/alley corridor and above the floor.
+      muizzLevel.clampCamera(cam.focus, _camDesired);
+    } else if (chapter !== 'nile') {
+      // Keep the lens just above the terrain even at low pitch (Nile has open water).
       const below = sampleGround(world.islands, _camDesired.x, _camDesired.z, -0.9);
       if (below && _camDesired.y < below.y + 0.75) _camDesired.y = below.y + 0.75;
     }
 
     camera.position.copy(_camDesired);
-    if (chapter === 'muizz') {
-      // Keep camera inside the street corridor so it doesn't clip mashrabiyas/buildings.
-      camera.position.x = Math.max(-2.2, Math.min(2.2, camera.position.x));
-    }
 
     const fx = -Math.sin(cam.yaw);
     const fz = -Math.cos(cam.yaw);
@@ -2684,7 +2883,13 @@ let chapterSwitchToken = 0;
         const camFz = -Math.cos(cam.yaw);
         const moveForwardDot = (player.vel.x * camFx + player.vel.z * camFz);
         const movingBackward = moveForwardDot < -0.15 && player.speed > 0.35;
-        if (elapsed - cam.lastLookTime > 1.15 && player.speed > 1.2) {
+        if (chapter === 'muizz') {
+          // Al-Muizz: keep the camera looking down the street, or down the side alley you entered.
+          if (elapsed - cam.lastLookTime > 1.25) {
+            const corridor = Muizz.corridorYaw(player.pos.x, player.pos.z);
+            cam.targetYaw = dampAngle(cam.targetYaw, corridor, 3.4, dt);
+          }
+        } else if (elapsed - cam.lastLookTime > 1.15 && player.speed > 1.2) {
           // If moving mostly backward toward camera, keep camera in front so face is visible.
           if (!movingBackward) {
             cam.targetYaw = dampAngle(cam.targetYaw, player.heading, 1.5, dt);
@@ -2692,7 +2897,7 @@ let chapterSwitchToken = 0;
         }
         cam.targetYaw = clamp(cam.targetYaw, -Math.PI * 2.5, Math.PI * 2.5);
         hero.group.position.copy(player.pos);
-        hero.group.rotation.y = 0;
+        hero.group.rotation.y = chapter === 'muizz' ? player.heading : 0;
         hero.group.rotation.z = 0;
 
         // Drive sprite animation (collision/win/loss are locked inside hero).
@@ -2743,11 +2948,16 @@ let chapterSwitchToken = 0;
           frontView,
           viewSector,
           moveRight,
+          useHeading: chapter === 'muizz',
         }, camera);
       }
       if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(Math.max(0, -player.pos.z), elapsed, dt, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
       else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed, dt, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
       else if (chapter === 'nile') { if (nileLevel) nileLevel.updateVisuals(elapsed); }
+      else if (chapter === 'muizz') {
+        if (muizzLevel) muizzLevel.update(elapsed, dt, { x: player.pos.x, y: player.pos.y, z: player.pos.z });
+        animateMuizzMotes(elapsed);
+      }
       else { world.update(dt, elapsed, player.pos); }
       if (chapter !== 'nile') updateRashida(dt);
       updateHud();
@@ -2761,17 +2971,21 @@ let chapterSwitchToken = 0;
       // Ensure idle pose on title.
       if (hero.mode !== 'idle' && !hero.isLocked()) hero.play('idle', { force: true });
       const titleYawDiff = Math.atan2(Math.sin(cam.yaw - player.heading), Math.cos(cam.yaw - player.heading));
-      hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: Math.abs(titleYawDiff) > Math.PI * 0.55 }, camera);
+      hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: Math.abs(titleYawDiff) > Math.PI * 0.55, useHeading: chapter === 'muizz' }, camera);
       computeFollowCamera(dt, true, false);
       if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(0, elapsed, 0, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
       else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(0, elapsed, 0, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
       else if (chapter === 'nile') { if (nileLevel) nileLevel.updateVisuals(elapsed); }
+      else if (chapter === 'muizz') {
+        if (muizzLevel) muizzLevel.update(elapsed, 0, { x: player.pos.x, y: player.pos.y, z: player.pos.z });
+        animateMuizzMotes(elapsed);
+      }
       else { world.update(dt, elapsed, player.pos); }
       if (chapter !== 'nile') updateRashida(dt);
     } else if (state === 'paused') {
       // Keep current pose; just billboard to camera.
       const pauseYawDiff = Math.atan2(Math.sin(cam.yaw - player.heading), Math.cos(cam.yaw - player.heading));
-      hero.update(0, { speed: 0, grounded: true, vy: 0, frontView: Math.abs(pauseYawDiff) > Math.PI * 0.55 }, camera);
+      hero.update(0, { speed: 0, grounded: true, vy: 0, frontView: Math.abs(pauseYawDiff) > Math.PI * 0.55, useHeading: chapter === 'muizz' }, camera);
       computeFollowCamera(0, false, false);
     } else if (state === 'won') {
       hero.group.position.copy(player.pos);
@@ -2783,9 +2997,13 @@ let chapterSwitchToken = 0;
       hero.group.rotation.z = winWiggle;
       hero.setVisible(true);
       if (hero.mode !== 'win') hero.play('win', { force: true });
-      hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: true }, camera);
+      hero.update(dt, { speed: 0, grounded: true, vy: 0, frontView: true, useHeading: chapter === 'muizz' }, camera);
       if (chapter === 'cairo') { if (gizaLevel) gizaLevel.update(Math.max(0, -player.pos.z), elapsed, dt, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); } else if (chapter === 'aswan') { if (aswanLevel) aswanLevel.update(Math.max(0, -player.pos.z), elapsed, dt, {x:player.pos.x,y:player.pos.y,z:player.pos.z}); }
       else if (chapter === 'nile') { if (nileLevel) nileLevel.updateVisuals(elapsed); }
+      else if (chapter === 'muizz') {
+        if (muizzLevel) muizzLevel.update(elapsed, dt, { x: player.pos.x, y: player.pos.y, z: player.pos.z });
+        animateMuizzMotes(elapsed);
+      }
       else { world.update(dt, elapsed, player.pos); }
       computeFollowCamera(dt, false, true);
       if (chapter !== 'nile') updateRashida(dt);
@@ -2842,12 +3060,36 @@ let chapterSwitchToken = 0;
     get state() {
       return state;
     },
+    get muizzRoot() {
+      return muizzLevel ? muizzLevel.root : null;
+    },
     get stats() {
       return {
         state,
+        chapter,
         distance: Number(maxDistance.toFixed(2)),
         motes: motesCollected,
         totalMotes: world.totalMotes,
+        muizz: chapter === 'muizz' ? {
+          loaded: !!muizzLevel,
+          coins: muizzMotesCollected,
+          totalCoins: Muizz.motes.length,
+          rewardsOpened: muizzRewardsOpened,
+          shortcutsUsed: muizzShortcutsUsed,
+          heading: Number(player.heading.toFixed(2)),
+          coinsMesh: !!muizzMoteMesh,
+          warn: !!(ui.muizzWarn && ui.muizzWarn.classList.contains('show')),
+        } : null,
+        heroId: selectedHero,
+        rashida: rashida && rashida.mesh ? {
+          visible: !!rashida.mesh.visible,
+          shadow: !!(rashida.shadow && rashida.shadow.visible),
+          x: Number(rashida.mesh.position.x.toFixed(2)),
+          y: Number(rashida.mesh.position.y.toFixed(2)),
+          z: Number(rashida.mesh.position.z.toFixed(2)),
+          dist: Number(Math.hypot(rashida.mesh.position.x - player.pos.x, rashida.mesh.position.z - player.pos.z).toFixed(2)),
+          ahead: Number(((-Math.sin(player.heading)) * (rashida.mesh.position.x - player.pos.x) + (-Math.cos(player.heading)) * (rashida.mesh.position.z - player.pos.z)).toFixed(2)),
+        } : null,
         time: Number(runTime.toFixed(2)),
         fps: Number(lastFps.toFixed(1)),
         dpr: Number(effectiveDpr().toFixed(2)),
@@ -2919,6 +3161,40 @@ let chapterSwitchToken = 0;
       updateHud();
       return motesCollected;
     };
+    window.__RC__.debugWarp = (x, y, z, opts = {}) => {
+      const px = Number(x) || 0;
+      const pz = Number(z) || 0;
+      const py = Number.isFinite(Number(y)) ? Number(y) : (chapter === 'muizz' && muizzLevel ? muizzLevel.groundAt(px, pz) : 0);
+      player.pos.set(px, py, pz);
+      player.vel.set(0, 0, 0);
+      player.grounded = opts.grounded !== undefined ? !!opts.grounded : true;
+      player.island = null;
+      if (opts.heading !== undefined) { player.heading = opts.heading; player.headingTarget = opts.heading; }
+      if (opts.yaw !== undefined) { cam.yaw = opts.yaw; cam.targetYaw = opts.yaw; }
+      cam.focus.set(player.pos.x, player.pos.y + 1.25, player.pos.z);
+      hero.group.position.copy(player.pos);
+      hero.group.rotation.y = player.heading;
+      if (chapter === 'muizz') maxDistance = Math.max(maxDistance, clamp(-player.pos.z, 0, chapterLength()));
+      updateHud();
+      return true;
+    };
+    window.__RC__.debugTick = (dt = 1 / 60, steps = 1) => {
+      const d = Math.max(0.0005, Math.min(0.05, Number(dt) || 1 / 60));
+      for (let i = 0; i < steps; i++) step(d, d);
+      return true;
+    };
+    window.__RC__.debugKeys = (keys = [], down = true) => {
+      for (const k of keys) {
+        if (down) {
+          pressed.add(k);
+          if (k === 'Space' && state === 'playing') jumpBuffer = 0.16;
+        } else {
+          pressed.delete(k);
+        }
+      }
+      return [...pressed];
+    };
+    window.__RC__.debugSetChapter = (next) => setChapter(next, { persist: false });
   }
 
   // Place the hero on the stage before the first frame.

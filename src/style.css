@@ -2242,3 +2242,61 @@ body.is-touch .menu-rotate{ display:inline-flex; }
   }
   .chapter-card.locked::after { display: none; }
 }
+
+/* ----------------------------- Al-Muizz obstacle warning ----------------------------- */
+.muizz-warn {
+  position: absolute;
+  left: 50%;
+  top: calc(18px + var(--safe-top));
+  transform: translate(-50%, -10px) scale(0.96);
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  max-width: min(540px, calc(100vw - 32px));
+  padding: 8px 18px 8px 9px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(58, 28, 6, 0.88), rgba(28, 16, 8, 0.8));
+  border: 1px solid rgba(255, 190, 84, 0.72);
+  box-shadow: 0 12px 30px rgba(10, 4, 0, 0.35), 0 0 26px rgba(255, 162, 52, 0.28);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #ffe6b8;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+  z-index: 2;
+}
+.muizz-warn.show {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+.muizz-warn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #ffd06a, #ff8f2e);
+  color: #3a1a03;
+  font-size: 14px;
+  font-weight: 900;
+  box-shadow: 0 0 14px rgba(255, 162, 52, 0.55);
+}
+@media (max-width: 760px), (max-height: 540px) {
+  .muizz-warn {
+    top: calc(14px + var(--safe-top));
+    padding: 6px 12px 6px 7px;
+    gap: 7px;
+    font-size: 10.5px;
+    max-width: calc(100vw - 20px);
+  }
+  .muizz-warn-icon { width: 20px; height: 20px; flex-basis: 20px; font-size: 12px; }
+}
