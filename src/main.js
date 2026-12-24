@@ -50,6 +50,9 @@ const MAP_MUSIC_SRC = '/audio/map1-funny.mp3';
 const MAP_MUSIC_VOLUME = 0.28;
 const BAKKAR_ASWAN_MUSIC_SRC = '/audio/bakkar-aswan.mp3';
 const BAKKAR_ASWAN_MUSIC_VOLUME = 0.16; // lower so SFX remain audible
+// Al-Muizz Street: low-volume muezzin + busy street recording, Muizz only.
+const MUIZZ_MUSIC_SRC = '/audio/muizz-street-muezzin.mp3';
+const MUIZZ_MUSIC_VOLUME = 0.16;
 const MAP_AMBIENCE_SRC = '/audio/map1-birds.mp3';
 const MAP_AMBIENCE_VOLUME = 0.18;
 const DESERT_WIND_SRC = '/audio/wind-desert.mp3';
@@ -190,6 +193,9 @@ let chapterSwitchToken = 0;
     if (chapter === 'aswan' && selectedHero === 'bakkar') {
       return { src: BAKKAR_ASWAN_MUSIC_SRC, volume: BAKKAR_ASWAN_MUSIC_VOLUME };
     }
+    if (chapter === 'muizz') {
+      return { src: MUIZZ_MUSIC_SRC, volume: MUIZZ_MUSIC_VOLUME };
+    }
     return { src: MAP_MUSIC_SRC, volume: MAP_MUSIC_VOLUME };
   }
 
@@ -209,7 +215,11 @@ let chapterSwitchToken = 0;
       return;
     }
     const m = currentMusic();
-    const scale = m.src === BAKKAR_ASWAN_MUSIC_SRC ? (BAKKAR_ASWAN_MUSIC_VOLUME / MAP_MUSIC_VOLUME) : 1;
+    const scale = m.src === BAKKAR_ASWAN_MUSIC_SRC
+      ? (BAKKAR_ASWAN_MUSIC_VOLUME / MAP_MUSIC_VOLUME)
+      : m.src === MUIZZ_MUSIC_SRC
+        ? (MUIZZ_MUSIC_VOLUME / MAP_MUSIC_VOLUME)
+        : 1;
     const volume = slider == null ? m.volume : slider * scale;
     audio.setMusic(m.src, { volume, loop: true });
     if (state === 'playing' && !audio.isMuted()) audio.playMusic();
