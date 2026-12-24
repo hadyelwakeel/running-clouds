@@ -1,5 +1,12 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+function makeGLTFLoader() {
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  return loader;
+}
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
@@ -13,7 +20,7 @@ let cache = null;
  */
 export async function loadBakkarAssets(baseUrl = '/models/') {
   if (cache) return cache;
-  const gltfLoader = new GLTFLoader();
+  const gltfLoader = makeGLTFLoader();
   const stlLoader = new STLLoader();
   const [gltf, standGltf, boatGeo] = await Promise.all([
     gltfLoader.loadAsync(baseUrl + 'bakkar-running.glb'),
@@ -197,7 +204,7 @@ export async function loadMagnificHero(heroId, baseUrl = '/assets/') {
   const cfg = MAGNIFIC_CONFIG[heroId];
   if (!cfg) return null;
   if (magnificCache[heroId]) return magnificCache[heroId];
-  const gltf = await new GLTFLoader().loadAsync(baseUrl + cfg.file);
+  const gltf = await makeGLTFLoader().loadAsync(baseUrl + cfg.file);
   // Keep the model's own baked texture/colours intact.
   gltf.scene.traverse((o) => { if (o.isMesh && o.material) o.material.side = T.DoubleSide; });
   let animations = gltf.animations || [];
@@ -206,7 +213,7 @@ export async function loadMagnificHero(heroId, baseUrl = '/assets/') {
   // Run/Idle/Hit come from the main GLB).
   if (cfg.extraAnimFile) {
     try {
-      const extra = await new GLTFLoader().loadAsync(baseUrl + cfg.extraAnimFile);
+      const extra = await makeGLTFLoader().loadAsync(baseUrl + cfg.extraAnimFile);
       const extraAnims = extra.animations || [];
       const byName = new Map(animations.map((a) => [a.name, a]));
       // Normalize the base clip name to Jump if it's the only/primary one.
@@ -225,7 +232,7 @@ export async function loadMagnificHero(heroId, baseUrl = '/assets/') {
   // Optional dedicated jump clip override.
   if (cfg.jumpFile) {
     try {
-      const j = await new GLTFLoader().loadAsync(baseUrl + cfg.jumpFile);
+      const j = await makeGLTFLoader().loadAsync(baseUrl + cfg.jumpFile);
       const jumpClip = (j.animations || [])[0];
       if (jumpClip) {
         jumpClip.name = 'Jump';
@@ -238,7 +245,7 @@ export async function loadMagnificHero(heroId, baseUrl = '/assets/') {
   // assets don't need Row baked into every hero GLB.
   if (cfg.rowFile) {
     try {
-      const rg = await new GLTFLoader().loadAsync(baseUrl + cfg.rowFile);
+      const rg = await makeGLTFLoader().loadAsync(baseUrl + cfg.rowFile);
       const rowClip = (rg.animations || []).find((a) => a.name === 'Row') || (rg.animations || [])[0];
       if (rowClip) {
         rowClip.name = 'Row';
