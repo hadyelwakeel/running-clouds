@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { mulberry32 } from './utils.js';
 
 export const length = 486;
@@ -256,6 +257,8 @@ for (const lane of sideLanes) {
 // Warm robed townsfolk replace the raw mannequin scans around the opening stretch.
 for (const v of VISITOR_LAYOUT) addNpc('stand', v.x, v.z, { face: v.x > 0 ? -Math.PI / 2 : Math.PI / 2 });
 
+// Kept only so coin placement stays identical to the previous layout; these
+// mannequin-style stand-ins are no longer rendered or used as colliders.
 const NPC_SOLIDS = proceduralNpcs.map((n) => ({
   x: n.baseX,
   z: n.baseZ,
@@ -263,7 +266,132 @@ const NPC_SOLIDS = proceduralNpcs.map((n) => ({
   walkRange: n.kind === 'walker' ? n.range : 0,
 }));
 
-// ————————————————————————————— Static solids per side lane —————————————————————————————
+// ----------------------------- Street people (lazy GLB crowd) -----------------------------
+const STREET_PEOPLE_DEFS = [
+  { key: 'egyptMerchant', file: 'EgyptianMerchant_Galabeya.glb', copies: 4, tint: 'light' },
+  { key: 'egyptWoman', file: 'EgyptianWoman_Galabeya.glb', copies: 3, tint: 'dark' },
+  { key: 'merchant', file: 'Merchant.glb', copies: 3 },
+  { key: 'shopkeeper', file: 'Shopkeeper.glb', copies: 2 },
+  { key: 'man', file: 'ArabMan_Thobe.glb', copies: 2 },
+  { key: 'woman', file: 'ArabWoman_Abaya.glb', copies: 2 },
+];
+const STREET_PEOPLE_MAX_VISIBLE = STREET_PEOPLE_DEFS.reduce((sum, d) => sum + d.copies, 0); // 16
+const STREET_PEOPLE_RADIUS = 70; // anything farther than this is hidden
+const STREET_WALK_SPEED = 1.4; // m/s, matches the in-place Walk stride (~1.46m / 1.042s)
+// Five shared galabeya colour variants per Egyptian model, applied in-shader from
+// the per-clone variant index so every copy still shares geometry and materials.
+const STREET_GALABEYA_PALETTE = {
+  light: [0x8fc1e3, 0xf2efe4, 0xa8c9ad, 0xdcc08a, 0xc98a78],
+  dark: [0x2b3036, 0x33415c, 0x3a4a35, 0x4e2a31, 0x4b3828],
+};
+
+function buildStreetPeopleLayout() {
+  const rand = mulberry32(0x51ee7);
+  const people = [];
+  const add = (npc) => {
+    const id = people.length;
+    const def = STREET_PEOPLE_DEFS.find((d) => d.key === npc.type);
+    const tintVariant = def && def.tint ? id % 5 : 0;
+    people.push({
+      id,
+      phaseFrac: (id * 0.61803398875) % 1,
+      scale: 0.94 + rand() * 0.1,
+      tintVariant,
+      galabeyaColor: def && def.tint ? STREET_GALABEYA_PALETTE[def.tint][tintVariant] : null,
+      ...npc,
+    });
+  };
+
+  // Egyptian merchants are the backbone of the shopfronts: Vendor loop each with
+  // its own start phase (phaseFrac is unique per id; rate adds gentle variation).
+  const vendorTypes = [
+    'egyptMerchant', 'egyptMerchant', 'shopkeeper', 'egyptMerchant',
+    'merchant', 'egyptWoman', 'egyptMerchant', 'merchant',
+    'egyptMerchant', 'shopkeeper', 'egyptWoman', 'egyptMerchant',
+  ];
+  const vendorCount = 54;
+  for (let i = 0; i < vendorCount; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const type = vendorTypes[i % vendorTypes.length];
+    const z = -3 - i * (462 / (vendorCount - 1)) + (rand() - 0.5) * 2.0;
+    const x = side * (3.02 + (rand() - 0.5) * 0.16);
+    const yaw = side < 0
+      ? Math.PI / 2 - 0.18 - rand() * 0.24
+      : -Math.PI / 2 + 0.18 + rand() * 0.24;
+    add({ type, role: 'vendor', clip: 'Vendor', baseX: x, baseZ: z, baseYaw: yaw, rate: 0.88 + rand() * 0.22 });
+  }
+
+  // Idle watchers along the shopfronts; Egyptian women are customers/sellers here.
+  const idleTypes = ['egyptWoman', 'egyptWoman', 'woman', 'man', 'egyptWoman', 'woman', 'egyptWoman', 'man'];
+  const idleStreet = 20;
+  for (let i = 0; i < idleStreet; i++) {
+    const side = i % 2 === 0 ? 1 : -1;
+    const type = idleTypes[i % idleTypes.length];
+    const z = -9 - i * 24 + (rand() - 0.5) * 4.5;
+    const x = side * (2.92 + (rand() - 0.5) * 0.2);
+    const yaw = side < 0
+      ? Math.PI / 2 - 0.3 - rand() * 0.25
+      : -Math.PI / 2 + 0.3 + rand() * 0.25;
+    add({ type, role: 'idle', clip: 'Idle', baseX: x, baseZ: z, baseYaw: yaw, rate: 0.88 + rand() * 0.2 });
+  }
+
+  // Idle watchers at the alley-mouth corners.
+  const cornerJunctions = [0, 1, 2, 3, 4, 5, 6, 7];
+  const cornerTypes = ['egyptWoman', 'man', 'woman', 'egyptWoman', 'man', 'egyptWoman', 'woman', 'egyptWoman'];
+  for (let k = 0; k < cornerJunctions.length; k++) {
+    const dir = k % 2 === 0 ? 1 : -1;
+    const type = cornerTypes[k % cornerTypes.length];
+    const zj = junctionZ(cornerJunctions[k]);
+    const x = dir * (5.9 + rand() * 1.2);
+    const z = zj + (dir > 0 ? 1.55 : -1.55) + (rand() - 0.5) * 0.25;
+    const yaw = (dir > 0 ? -Math.PI / 2 : Math.PI / 2) + (rand() - 0.5) * 0.5;
+    add({ type, role: 'idle', clip: 'Idle', baseX: x, baseZ: z, baseYaw: yaw, rate: 0.86 + rand() * 0.18 });
+  }
+
+  // Walkers moving along the sides of the main street (ping-pong patrols).
+  const mainWalkers = 24;
+  for (let k = 0; k < mainWalkers; k++) {
+    const side = k % 2 === 0 ? -1 : 1;
+    const type = STREET_PEOPLE_DEFS[k % STREET_PEOPLE_DEFS.length].key;
+    const x = side * (2.62 + rand() * 0.2);
+    const centerZ = -10 - k * 20;
+    const half = 8 + rand() * 4;
+    const a = { x, z: Math.min(6, centerZ + half) };
+    const b = { x, z: Math.max(-475, centerZ - half) };
+    const pathLen = Math.hypot(b.x - a.x, b.z - a.z);
+    const speed = STREET_WALK_SPEED * (0.92 + rand() * 0.12);
+    add({
+      type, role: 'walk', clip: 'Walk',
+      a, b, pathLen, speed, u0: rand() * 2,
+      rate: speed / STREET_WALK_SPEED,
+    });
+  }
+
+  // Walkers moving through the side alleys (clear of the alley ends and portals).
+  const alleyLaneIds = [1, 2, 3, 5, 7, 8, 10, 11, 13, 15, 16, 17];
+  for (let k = 0; k < alleyLaneIds.length; k++) {
+    const lane = sideLanes[alleyLaneIds[k]];
+    if (!lane) continue;
+    const type = STREET_PEOPLE_DEFS[(k + 2) % STREET_PEOPLE_DEFS.length].key;
+    const zOff = (k % 2 === 0 ? 1 : -1) * (0.35 + rand() * 0.16);
+    const z = lane.z + zOff;
+    const a = { x: lane.dir * 4.8, z };
+    const b = { x: lane.dir * 18.3, z };
+    const pathLen = Math.hypot(b.x - a.x, b.z - a.z);
+    const speed = STREET_WALK_SPEED * (0.9 + rand() * 0.12);
+    add({
+      type, role: 'walk', clip: 'Walk',
+      a, b, pathLen, speed, u0: rand() * 2,
+      rate: speed / STREET_WALK_SPEED,
+    });
+  }
+
+  return people;
+}
+
+const STREET_PEOPLE = buildStreetPeopleLayout();
+
+// ----------------------------- Static solids per side lane -----------------------------
 const laneSolids = [];
 for (const lane of sideLanes) {
   if (lane.kind === 'reward') {
@@ -888,35 +1016,7 @@ function buildSideLaneVisuals(additions, G, M) {
   return { signs, portals, chests, fountains, portalTex, portalMat };
 }
 
-function buildNpcInstances(additions, G) {
-  const count = proceduralNpcs.length;
-  const robeMesh = new T.InstancedMesh(G.npcRobe, new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0 }), count);
-  const headMesh = new T.InstancedMesh(G.npcHead, new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0 }), count);
-  const hatMesh = new T.InstancedMesh(G.npcHat, new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0 }), count);
-  robeMesh.frustumCulled = false;
-  headMesh.frustumCulled = false;
-  hatMesh.frustumCulled = false;
-  robeMesh.castShadow = headMesh.castShadow = hatMesh.castShadow = false;
-  robeMesh.receiveShadow = headMesh.receiveShadow = hatMesh.receiveShadow = false;
-  robeMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  headMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  hatMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  const col = new T.Color();
-  for (let i = 0; i < count; i++) {
-    const n = proceduralNpcs[i];
-    robeMesh.setColorAt(i, col.setHex(n.robe));
-    headMesh.setColorAt(i, col.setHex(n.skin));
-    hatMesh.setColorAt(i, col.setHex(n.hat));
-  }
-  if (robeMesh.instanceColor) robeMesh.instanceColor.needsUpdate = true;
-  if (headMesh.instanceColor) headMesh.instanceColor.needsUpdate = true;
-  if (hatMesh.instanceColor) hatMesh.instanceColor.needsUpdate = true;
-  additions.add(robeMesh, headMesh, hatMesh);
-  const colliders = proceduralNpcs.map((n) => ({ x: n.baseX, z: n.baseZ, r: n.radius }));
-  return { meshes: [robeMesh, headMesh, hatMesh], colliders };
-}
-
-// ————————————————————————————— Level creation —————————————————————————————
+// ----------------------------- Level creation -----------------------------
 function buildSharedGeometry() {
   const G = {};
   G.box = new T.BoxGeometry(1, 1, 1);
@@ -953,15 +1053,6 @@ function buildSharedGeometry() {
   G.waterTop = new T.CircleGeometry(0.38, 20);
   G.smallSphere = new T.SphereGeometry(0.09, 10, 8);
   G.ripple = new T.RingGeometry(0.2, 0.28, 24);
-  const robe = new T.CylinderGeometry(0.2, 0.36, 1.14, 8);
-  robe.translate(0, 0.57, 0);
-  G.npcRobe = robe;
-  const head = new T.SphereGeometry(0.17, 10, 8);
-  head.translate(0, 1.29, 0);
-  G.npcHead = head;
-  const hat = new T.ConeGeometry(0.23, 0.2, 10);
-  hat.translate(0, 1.53, 0);
-  G.npcHat = hat;
   return G;
 }
 
@@ -1000,6 +1091,7 @@ const VISITOR_NAMES = /^visitor-(\d+)$/;
 export async function createMuizz(scene, url) {
   const oldBackground = scene.background;
   const oldFog = scene.fog;
+  let disposed = false;
   const root = new T.Group();
   root.name = 'muizz-level';
   scene.add(root);
@@ -1029,8 +1121,8 @@ export async function createMuizz(scene, url) {
     const cx = empty ? 0 : (box.min.x + box.max.x) * 0.5;
     const cz = empty ? 0 : (box.min.z + box.max.z) * 0.5;
     if (VISITOR_NAMES.test(name)) {
-      // The uploaded scans read as bare mannequins; hide them and use the
-      // coloured, robed instanced townsfolk placed at the same spots instead.
+      // The uploaded scans read as bare mannequins; hide them and let the
+      // lazy-loading GLB street people populate the street instead.
       child.visible = false;
       continue;
     }
@@ -1084,7 +1176,6 @@ export async function createMuizz(scene, url) {
   const finish = buildFinish(additions, G, M);
   const obstacleVisuals = obstacles.map((o) => ({ o, ...buildObstacleVisual(o, additions, G, M) }));
   const laneVisuals = buildSideLaneVisuals(additions, G, M);
-  const npcInstances = buildNpcInstances(additions, G);
 
   let shortcutCooldown = 0;
   let rewardsOpened = 0;
@@ -1108,12 +1199,7 @@ export async function createMuizz(scene, url) {
       const rr = s.r + radius;
       if (dx * dx + dz * dz <= rr * rr) return true;
     }
-    for (const n of proceduralNpcs) {
-      const dx = x - n.x;
-      const dz = z - n.z;
-      const rr = n.radius + radius;
-      if (dx * dx + dz * dz <= rr * rr) return true;
-    }
+    // Street people are decorative only; they never block the runner.
     return false;
   }
 
@@ -1198,7 +1284,283 @@ export async function createMuizz(scene, url) {
     rewardsOpened = 0;
   }
 
-  const dummy = new T.Object3D();
+  // ----------------------------- Lazy GLB street people -----------------------------
+  const peopleRoot = new T.Group();
+  peopleRoot.name = 'muizz-people';
+  root.add(peopleRoot);
+  let peopleState = null;
+
+  function disposePeopleSource(item) {
+    if (!item) return;
+    const geoSet = new Set();
+    const matSet = new Set();
+    const texSet = new Set();
+    item.scene.traverse((o) => {
+      if (!o.isMesh && !o.isSkinnedMesh) return;
+      if (o.geometry) geoSet.add(o.geometry);
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (!m) continue;
+        matSet.add(m);
+        for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap', 'bumpMap']) {
+          if (m[key]) texSet.add(m[key]);
+        }
+      }
+    });
+    for (const g of geoSet) { try { g.dispose(); } catch {} }
+    for (const m of matSet) { try { m.dispose(); } catch {} }
+    for (const t of texSet) { try { t.dispose(); } catch {} }
+  }
+
+  // Recolour the galabeya texture region in-shader using a per-clone variant
+  // encoded in the clone's tiny root Y offset. Materials stay shared per model.
+  function applyGalabeyaTint(sceneRoot, mode) {
+    const seen = new Set();
+    sceneRoot.traverse((o) => {
+      if (!o.isMesh && !o.isSkinnedMesh) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const mat of mats) {
+        if (!mat || seen.has(mat)) continue;
+        seen.add(mat);
+        mat.onBeforeCompile = (shader) => {
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nvarying float vGalabeyaVariant;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGalabeyaVariant = clamp(floor(modelMatrix[3].y * 2000.0 + 0.5), 0.0, 4.0);');
+          if (mode === 'light') {
+            shader.fragmentShader = shader.fragmentShader
+              .replace('#include <common>', `#include <common>
+varying float vGalabeyaVariant;
+vec3 muizzGalabeyaTarget(float idx) {
+  if (idx < 1.5) return vec3(0.93, 0.90, 0.80);
+  if (idx < 2.5) return vec3(0.48, 0.70, 0.54);
+  if (idx < 3.5) return vec3(0.78, 0.60, 0.36);
+  return vec3(0.62, 0.33, 0.27);
+}`)
+              .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec3 c = diffuseColor.rgb;
+  float luma = dot(c, vec3(0.299, 0.587, 0.114));
+  float mask = smoothstep(0.015, 0.09, c.b - c.r) * smoothstep(0.08, 0.35, luma);
+  if (vGalabeyaVariant > 0.5) {
+    vec3 target = muizzGalabeyaTarget(vGalabeyaVariant);
+    float fold = clamp(luma * 1.65, 0.0, 1.35);
+    diffuseColor.rgb = mix(c, target * fold, mask);
+  }
+}`);
+          } else if (mode === 'dark') {
+            shader.fragmentShader = shader.fragmentShader
+              .replace('#include <common>', `#include <common>
+varying float vGalabeyaVariant;
+vec3 muizzGalabeyaTarget(float idx) {
+  if (idx < 1.5) return vec3(0.055, 0.085, 0.20);
+  if (idx < 2.5) return vec3(0.07, 0.10, 0.05);
+  if (idx < 3.5) return vec3(0.14, 0.04, 0.055);
+  return vec3(0.12, 0.075, 0.04);
+}`)
+              .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec3 c = diffuseColor.rgb;
+  float luma = dot(c, vec3(0.299, 0.587, 0.114));
+  float chroma = max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);
+  float mask = (1.0 - smoothstep(0.02, 0.12, luma)) * (1.0 - smoothstep(0.02, 0.10, chroma));
+  if (vGalabeyaVariant > 0.5) {
+    vec3 target = muizzGalabeyaTarget(vGalabeyaVariant);
+    float fold = clamp(luma * 28.0, 0.35, 1.7);
+    diffuseColor.rgb = mix(c, target * fold, mask);
+  }
+}`);
+          }
+        };
+        mat.customProgramCacheKey = () => `muizz-galabeya-${mode}`;
+        mat.needsUpdate = true;
+      }
+    });
+  }
+
+  async function loadStreetPeople() {
+    const slash = url.lastIndexOf('/');
+    const peopleBase = url.slice(0, slash + 1) + 'people/';
+    const loaded = await Promise.all(STREET_PEOPLE_DEFS.map(async (def, typeIndex) => {
+      try {
+        const gltf = await new GLTFLoader().loadAsync(peopleBase + def.file);
+        const clips = {};
+        for (const clip of (gltf.animations || [])) clips[clip.name] = clip;
+        if (!clips.Idle || !clips.Walk || !clips.Vendor) {
+          console.warn('[Muizz] street person missing clips:', def.file, (gltf.animations || []).map((a) => a.name));
+          disposePeopleSource({ scene: gltf.scene });
+          return null;
+        }
+        gltf.scene.traverse((o) => {
+          if (o.isMesh || o.isSkinnedMesh) {
+            o.castShadow = false;
+            o.receiveShadow = false;
+            o.frustumCulled = false;
+          }
+        });
+        if (def.tint) applyGalabeyaTint(gltf.scene, def.tint);
+        return { def, typeIndex, scene: gltf.scene, clips };
+      } catch (err) {
+        console.warn('[Muizz] street person failed to load:', def.file, err);
+        return null;
+      }
+    }));
+    if (disposed) {
+      for (const item of loaded) if (item) disposePeopleSource(item);
+      return;
+    }
+
+    const slots = [];
+    const slotsByType = STREET_PEOPLE_DEFS.map(() => []);
+    const logicalByType = STREET_PEOPLE_DEFS.map(() => []);
+    for (const npc of STREET_PEOPLE) {
+      const typeIndex = STREET_PEOPLE_DEFS.findIndex((d) => d.key === npc.type);
+      if (typeIndex >= 0) logicalByType[typeIndex].push(npc);
+    }
+    for (const item of loaded) {
+      if (!item) continue;
+      for (let copy = 0; copy < item.def.copies; copy++) {
+        const personRoot = cloneSkinned(item.scene);
+        personRoot.name = `muizz-person-${item.def.key}-${copy}`;
+        personRoot.visible = false;
+        personRoot.position.set(0, 0, 0);
+        personRoot.rotation.set(0, 0, 0);
+        personRoot.scale.setScalar(1);
+        const mixer = new T.AnimationMixer(personRoot);
+        const actions = {
+          Idle: mixer.clipAction(item.clips.Idle),
+          Walk: mixer.clipAction(item.clips.Walk),
+          Vendor: mixer.clipAction(item.clips.Vendor),
+        };
+        for (const action of Object.values(actions)) {
+          action.setLoop(T.LoopRepeat, Infinity);
+          action.clampWhenFinished = false;
+        }
+        const slot = {
+          typeIndex: item.typeIndex,
+          copyIndex: copy,
+          root: personRoot,
+          mixer,
+          actions,
+          currentNpc: null,
+          action: null,
+        };
+        peopleRoot.add(personRoot);
+        slots.push(slot);
+        slotsByType[item.typeIndex].push(slot);
+      }
+    }
+    if (!slots.length) return;
+    peopleState = { slots, slotsByType, logicalByType };
+    peopleRoot.userData.loaded = true;
+    peopleRoot.userData.poolSize = slots.length;
+    peopleRoot.userData.maxVisible = STREET_PEOPLE_MAX_VISIBLE;
+    peopleRoot.userData.maxDistance = STREET_PEOPLE_RADIUS;
+    peopleRoot.userData.logicalCount = STREET_PEOPLE.length;
+  }
+
+  function deactivatePeopleSlot(slot) {
+    if (slot.currentNpc) {
+      try { slot.mixer.stopAllAction(); } catch {}
+      slot.currentNpc = null;
+      slot.action = null;
+    }
+    slot.root.visible = false;
+  }
+
+  function activatePeopleSlot(slot, npc) {
+    if (slot.currentNpc === npc) return;
+    try { slot.mixer.stopAllAction(); } catch {}
+    const action = slot.actions[npc.clip];
+    if (!action) {
+      slot.currentNpc = null;
+      slot.action = null;
+      slot.root.visible = false;
+      return;
+    }
+    action.reset();
+    action.setLoop(T.LoopRepeat, Infinity);
+    action.clampWhenFinished = false;
+    action.enabled = true;
+    action.setEffectiveTimeScale(1);
+    action.setEffectiveWeight(1);
+    action.play();
+    slot.currentNpc = npc;
+    slot.action = action;
+    slot.root.visible = true;
+    slot.root.name = `muizz-person-${npc.type}-${slot.copyIndex}-${npc.role}`;
+    slot.root.userData.personType = npc.type;
+    slot.root.userData.role = npc.role;
+    slot.root.userData.clip = npc.clip;
+    slot.root.userData.npcId = npc.id;
+    slot.root.userData.phaseFrac = npc.phaseFrac;
+    slot.root.userData.galabeyaVariant = npc.tintVariant;
+    slot.root.userData.galabeyaColor = npc.galabeyaColor;
+  }
+
+  function computeStreetPersonPose(npc, elapsed) {
+    if (npc.role === 'walk') {
+      const { a, b, speed, u0 } = npc;
+      const len = Math.max(0.001, npc.pathLen);
+      let u = (u0 + (elapsed * speed) / len) % 2;
+      if (u < 0) u += 2;
+      const forward = u < 1;
+      const t = forward ? u : 2 - u;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      npc.x = a.x + dx * t;
+      npc.z = a.z + dz * t;
+      const sgn = forward ? 1 : -1;
+      npc.yaw = Math.atan2(dx * sgn, dz * sgn);
+    } else {
+      npc.x = npc.baseX;
+      npc.z = npc.baseZ;
+      npc.yaw = npc.baseYaw;
+    }
+  }
+
+  function updateStreetPeople(elapsed, dt, playerPos) {
+    if (!peopleState) return;
+    const px = playerPos ? playerPos.x : 0;
+    const pz = playerPos ? playerPos.z : 0;
+    for (const npc of STREET_PEOPLE) computeStreetPersonPose(npc, elapsed);
+    const r2 = STREET_PEOPLE_RADIUS * STREET_PEOPLE_RADIUS;
+    for (let typeIndex = 0; typeIndex < STREET_PEOPLE_DEFS.length; typeIndex++) {
+      const slots = peopleState.slotsByType[typeIndex];
+      if (!slots || !slots.length) continue;
+      const candidates = [];
+      for (const npc of peopleState.logicalByType[typeIndex]) {
+        const dx = npc.x - px;
+        const dz = npc.z - pz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 <= r2) candidates.push({ npc, d2 });
+      }
+      candidates.sort((a, b) => a.d2 - b.d2 || a.npc.id - b.npc.id);
+      const chosen = candidates.slice(0, slots.length).map((c) => c.npc);
+      const chosenSet = new Set(chosen);
+      for (const slot of slots) {
+        if (slot.currentNpc && !chosenSet.has(slot.currentNpc)) deactivatePeopleSlot(slot);
+      }
+      for (const npc of chosen) {
+        if (slots.some((s) => s.currentNpc === npc)) continue;
+        const free = slots.find((s) => !s.currentNpc);
+        if (!free) continue;
+        activatePeopleSlot(free, npc);
+      }
+      for (const slot of slots) {
+        const npc = slot.currentNpc;
+        if (!npc) { slot.root.visible = false; continue; }
+        const tintY = npc.galabeyaColor != null ? npc.tintVariant * 0.0005 : 0;
+        slot.root.position.set(npc.x, tintY, npc.z);
+        slot.root.rotation.set(0, npc.yaw, 0);
+        slot.root.scale.setScalar(npc.scale);
+        const duration = slot.action.getClip().duration || 1;
+        let t = (elapsed * npc.rate + npc.phaseFrac * duration) % duration;
+        if (t < 0) t += duration;
+        slot.action.time = t;
+        slot.mixer.update(0);
+      }
+    }
+  }
 
   function update(elapsed, dt, playerPos) {
     shortcutCooldown = Math.max(0, shortcutCooldown - dt);
@@ -1255,40 +1617,7 @@ export async function createMuizz(scene, url) {
     finish.ring.scale.setScalar(1 + Math.sin(elapsed * 2.1) * 0.03);
     finish.ring2.scale.setScalar(1 + Math.sin(elapsed * 2.1 + 1.2) * 0.04);
 
-    const [robeMesh, headMesh, hatMesh] = npcInstances.meshes;
-    for (let i = 0; i < proceduralNpcs.length; i++) {
-      const n = proceduralNpcs[i];
-      let yaw = n.face;
-      let bob = 0;
-      if (n.kind === 'walker') {
-        const walk = elapsed * n.speed + n.phase;
-        const dirZ = Math.cos(walk);
-        n.x = n.baseX + Math.sin(elapsed * 0.7 + n.phase) * 0.04;
-        n.z = n.baseZ + Math.sin(walk) * n.range;
-        yaw = dirZ >= 0 ? 0.15 : Math.PI - 0.15;
-        bob = Math.abs(Math.sin(walk * 2.2)) * 0.035;
-      } else if (n.kind === 'guide') {
-        n.x = n.baseX + Math.sin(elapsed * 0.6 + n.phase) * 0.05;
-        n.z = n.baseZ + Math.cos(elapsed * 0.5 + n.phase) * 0.04;
-        yaw = n.face + Math.sin(elapsed * 0.9 + n.phase) * 0.16;
-        bob = Math.sin(elapsed * 1.5 + n.phase) * 0.012;
-      } else {
-        n.x = n.baseX;
-        n.z = n.baseZ;
-        yaw = n.face + Math.sin(elapsed * 0.75 + n.phase) * 0.2;
-        bob = Math.sin(elapsed * 1.4 + n.phase) * 0.012;
-      }
-      dummy.position.set(n.x, bob, n.z);
-      dummy.rotation.set(0, yaw, Math.sin(elapsed * 0.9 + n.phase) * 0.025);
-      dummy.scale.setScalar(n.scale);
-      dummy.updateMatrix();
-      robeMesh.setMatrixAt(i, dummy.matrix);
-      headMesh.setMatrixAt(i, dummy.matrix);
-      hatMesh.setMatrixAt(i, dummy.matrix);
-    }
-    robeMesh.instanceMatrix.needsUpdate = true;
-    headMesh.instanceMatrix.needsUpdate = true;
-    hatMesh.instanceMatrix.needsUpdate = true;
+    updateStreetPeople(elapsed, dt, playerPos);
 
     for (const v of visitorNodes) {
       v.node.rotation.y = v.baseRotY + Math.sin(elapsed * 0.8 + v.phase) * 0.08;
@@ -1296,10 +1625,15 @@ export async function createMuizz(scene, url) {
     }
   }
 
-  let disposed = false;
   function dispose() {
     if (disposed) return;
     disposed = true;
+    if (peopleState) {
+      for (const slot of peopleState.slots) {
+        try { slot.mixer.stopAllAction(); slot.mixer.uncacheRoot(slot.root); } catch {}
+      }
+      peopleState = null;
+    }
     const geoSet = new Set();
     const matSet = new Set();
     const texSet = new Set(modelTextures);
@@ -1322,6 +1656,9 @@ export async function createMuizz(scene, url) {
     scene.background = oldBackground;
     scene.fog = oldFog;
   }
+
+  // Fetch the street people only after the Muizz map itself is ready.
+  loadStreetPeople().catch((err) => console.warn('[Muizz] street people load failed:', err));
 
   // Give the new additions their first pose immediately.
   update(0, 0, null);
