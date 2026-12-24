@@ -2317,3 +2317,25 @@ body.is-touch .menu-rotate{ display:inline-flex; }
   }
   .muizz-warn-icon { width: 20px; height: 20px; flex-basis: 20px; font-size: 12px; }
 }
+
+/* Menu perf overrides: keep the menu fast/light on mobile */
+#screenStart, #screenStart * , #screenStart *::before, #screenStart *::after {
+  animation: none !important;
+  transition: none !important;
+}
+#screenStart .menu-panel,
+#screenStart .hero-card,
+#screenStart .chapter-card,
+#screenStart .hero-pill,
+#screenStart .eyebrow,
+#screenStart .btn,
+#screenStart .menu-rotate,
+#screenStart .brand-pill,
+#screenStart .icon-btn {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+#screenStart .hero-card-glow { display: none !important; }
+#screenStart .hero-card:hover { transform: none !important; }

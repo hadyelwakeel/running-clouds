@@ -278,6 +278,7 @@ const STREET_PEOPLE_DEFS = [
 const STREET_PEOPLE_MAX_VISIBLE = STREET_PEOPLE_DEFS.reduce((sum, d) => sum + d.copies, 0); // 16
 const STREET_PEOPLE_RADIUS = 70; // anything farther than this is hidden
 const STREET_WALK_SPEED = 1.4; // m/s, matches the in-place Walk stride (~1.46m / 1.042s)
+const STREET_PERSON_CLEARANCE = 1.8; // feet height (x scale) needed to jump clean over a person
 // Five shared galabeya colour variants per Egyptian model, applied in-shader from
 // the per-clone variant index so every copy still shares geometry and materials.
 const STREET_GALABEYA_PALETTE = {
@@ -1188,7 +1189,24 @@ export async function createMuizz(scene, url) {
     return y;
   }
 
-  function collide(x, z, radius = 0.34, feetY = 0) {
+  const _kidHitScratch = new T.Vector3();
+  function kidSolidBlocks(x, z, radius, feetY, fromX, fromZ, cx, cz, colRadius, clearance) {
+    if (feetY >= clearance) return false;
+    const dx = x - cx;
+    const dz = z - cz;
+    const rr = radius + colRadius;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > rr * rr) return false;
+    if (fromX !== null && fromZ !== null) {
+      const odx = fromX - cx;
+      const odz = fromZ - cz;
+      const od2 = odx * odx + odz * odz;
+      if (od2 <= rr * rr && d2 >= od2) return false;
+    }
+    return true;
+  }
+
+  function collide(x, z, radius = 0.34, feetY = 0, fromX = null, fromZ = null) {
     if (!walkableAt(x, z)) return true;
     for (const o of obstacles) {
       if (feetY < o.top - 0.16 && obstacleContains(o, x, z, radius)) return true;
@@ -1199,7 +1217,64 @@ export async function createMuizz(scene, url) {
       const rr = s.r + radius;
       if (dx * dx + dz * dz <= rr * rr) return true;
     }
-    // Street people are decorative only; they never block the runner.
+    // Karo cart + donkey + driver are solid too, so the runner cannot pass
+    // through the moving cart. Tested in the cart's local frame so it also
+    // holds while the cart eases around obstacles.
+    for (const c of karoStates) {
+      const dx = x - c.x;
+      const dz = z - c.z;
+      const cos = Math.cos(c.rotY);
+      const sin = Math.sin(c.rotY);
+      const lx = dx * cos - dz * sin;
+      const lz = dx * sin + dz * cos;
+      const pad = radius;
+      const inBox = (x0, x1, z0, z1) =>
+        lx >= x0 - pad && lx <= x1 + pad && lz >= z0 - pad && lz <= z1 + pad;
+      if (
+        inBox(-0.68, 0.68, -1.35, 0.95) || // cart bed, wheels, sacks
+        inBox(-0.28, 0.28, 0.40, 2.08) || // donkey
+        inBox(-1.26, -0.58, 0.55, 1.50) // driver
+      ) return true;
+    }
+    // Street crowd: visible people are soft solid bodies. Bumping into them
+    // blocks the runner (no damage/knockback) so the street feels physical.
+    if (peopleState) {
+      for (const slot of peopleState.slots) {
+        const npc = slot.currentNpc;
+        if (!npc || !slot.root.visible) continue;
+        // Leap over people: once the runner's feet clear the person's head,
+        // they pass overhead instead of bumping into them.
+        if (feetY >= STREET_PERSON_CLEARANCE * npc.scale) continue;
+        const dx = x - npc.x;
+        const dz = z - npc.z;
+        const rr = radius + 0.36 * npc.scale;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > rr * rr) continue;
+        // If the runner lands overlapping someone, let them step out: moves
+        // that increase distance from that person are always allowed.
+        if (fromX !== null && fromZ !== null) {
+          const odx = fromX - npc.x;
+          const odz = fromZ - npc.z;
+          const od2 = odx * odx + odz * odz;
+          if (od2 <= rr * rr && d2 >= od2) continue;
+        }
+        return true;
+      }
+    }
+    // Two packs of kids sprinting in the street: every kid and their football
+    // is solid, so the runner bumps into them (or hops clean over them).
+    if (kidsState) {
+      for (const g of kidsState.groups) {
+        for (const k of g.kids) {
+          k.node.getWorldPosition(_kidHitScratch);
+          if (kidSolidBlocks(x, z, radius, feetY, fromX, fromZ, _kidHitScratch.x, _kidHitScratch.z, KID_COLLIDER_RADIUS, KID_CLEARANCE)) return true;
+        }
+        if (g.ballNode) {
+          g.ballNode.getWorldPosition(_kidHitScratch);
+          if (kidSolidBlocks(x, z, radius, feetY, fromX, fromZ, _kidHitScratch.x, _kidHitScratch.z, KID_BALL_RADIUS, KID_BALL_CLEARANCE)) return true;
+        }
+      }
+    }
     return false;
   }
 
@@ -1497,19 +1572,37 @@ vec3 muizzGalabeyaTarget(float idx) {
     slot.root.userData.galabeyaColor = npc.galabeyaColor;
   }
 
-  function computeStreetPersonPose(npc, elapsed) {
+  function computeStreetPersonPose(npc, elapsed, dt = 0, playerPos = null) {
     if (npc.role === 'walk') {
       const { a, b, speed, u0 } = npc;
       const len = Math.max(0.001, npc.pathLen);
-      let u = (u0 + (elapsed * speed) / len) % 2;
-      if (u < 0) u += 2;
-      const forward = u < 1;
-      const t = forward ? u : 2 - u;
       const dx = b.x - a.x;
       const dz = b.z - a.z;
-      npc.x = a.x + dx * t;
-      npc.z = a.z + dz * t;
-      const sgn = forward ? 1 : -1;
+      const prevClock = npc.walkClock || 0;
+      const poseAt = (clock) => {
+        let u = (u0 + (clock * speed) / len) % 2;
+        if (u < 0) u += 2;
+        const forward = u < 1;
+        const t = forward ? u : 2 - u;
+        return { x: a.x + dx * t, z: a.z + dz * t, forward };
+      };
+      const stepDt = Math.max(0, dt || 0);
+      let clock = prevClock + stepDt;
+      let pose = poseAt(clock);
+      if (playerPos && stepDt > 0) {
+        // Walking people pause just short of the runner instead of clipping through.
+        const px = pose.x - playerPos.x;
+        const pz = pose.z - playerPos.z;
+        const stopR = 0.34 + 0.36 * npc.scale + 0.14;
+        if (px * px + pz * pz < stopR * stopR) {
+          clock = prevClock;
+          pose = poseAt(clock);
+        }
+      }
+      npc.walkClock = clock;
+      npc.x = pose.x;
+      npc.z = pose.z;
+      const sgn = pose.forward ? 1 : -1;
       npc.yaw = Math.atan2(dx * sgn, dz * sgn);
     } else {
       npc.x = npc.baseX;
@@ -1522,7 +1615,7 @@ vec3 muizzGalabeyaTarget(float idx) {
     if (!peopleState) return;
     const px = playerPos ? playerPos.x : 0;
     const pz = playerPos ? playerPos.z : 0;
-    for (const npc of STREET_PEOPLE) computeStreetPersonPose(npc, elapsed);
+    for (const npc of STREET_PEOPLE) computeStreetPersonPose(npc, elapsed, dt, playerPos);
     const r2 = STREET_PEOPLE_RADIUS * STREET_PEOPLE_RADIUS;
     for (let typeIndex = 0; typeIndex < STREET_PEOPLE_DEFS.length; typeIndex++) {
       const slots = peopleState.slotsByType[typeIndex];
@@ -1554,11 +1647,535 @@ vec3 muizzGalabeyaTarget(float idx) {
         slot.root.rotation.set(0, npc.yaw, 0);
         slot.root.scale.setScalar(npc.scale);
         const duration = slot.action.getClip().duration || 1;
-        let t = (elapsed * npc.rate + npc.phaseFrac * duration) % duration;
+        const animClock = npc.role === 'walk' ? (npc.walkClock || 0) : elapsed;
+        let t = (animClock * npc.rate + npc.phaseFrac * duration) % duration;
         if (t < 0) t += duration;
         slot.action.time = t;
         slot.mixer.update(0);
       }
+    }
+  }
+
+  // ----------------------------- Lazy GLB playing kids -----------------------------
+  const KIDS_SRC = 'people/EgyptianKids_PlayingGroup.glb';
+  // Two packs of kids run up and down the main street, one on each side of
+  // the running line, over clear stretches between the fixed street props.
+  const KIDS_GROUP_DEFS = [
+    { x: -2.05, zStart: -68, zEnd: -102, speed: 2.05, startFrac: 0.12, phaseFrac: 0.0 },
+    { x: 2.05, zStart: -214, zEnd: -248, speed: 2.2, startFrac: 0.58, phaseFrac: 0.37 },
+  ];
+  // All four kids sprint along with the ball so the pack reads as running in
+  // the street instead of sliding while doing stationary clips.
+  const KIDS_ROLES = [
+    { node: 'EgyptianBoy_SoccerArmature', clip: 'Run', role: 'lead', phaseFrac: 0.0 },
+    { node: 'EgyptianGirl_SoccerArmature', clip: 'Run', role: 'chaser', phaseFrac: 0.27 },
+    { node: 'EgyptianBoy_GalabeyaArmature', clip: 'Run', role: 'wing', phaseFrac: 0.53 },
+    { node: 'EgyptianGirl_HijabArmature', clip: 'Run', role: 'trailer', phaseFrac: 0.78 },
+  ];
+  const KIDS_BALL_NODE = 'Football';
+  const KID_COLLIDER_RADIUS = 0.34;
+  const KID_CLEARANCE = 1.3; // feet height needed to hop over a running kid
+  const KID_BALL_RADIUS = 0.22;
+  const KID_BALL_CLEARANCE = 0.75; // feet height needed to hop over the football
+
+  const kidsRoot = new T.Group();
+  kidsRoot.name = 'muizz-kids';
+  root.add(kidsRoot);
+  let kidsState = null;
+
+  function clipTracksForNode(clip, node) {
+    const names = new Set();
+    node.traverse((o) => { if (o.name) names.add(o.name); });
+    const tracks = [];
+    for (const track of clip.tracks) {
+      let nodeName = '';
+      try { nodeName = T.PropertyBinding.parseTrackName(track.name).nodeName || ''; } catch {}
+      if (nodeName && names.has(nodeName)) tracks.push(track);
+    }
+    return tracks;
+  }
+
+  async function loadKids() {
+    if (kidsState || disposed) return;
+    const slash = url.lastIndexOf('/');
+    const base = url.slice(0, slash + 1);
+    let gltf;
+    try {
+      gltf = await new GLTFLoader().loadAsync(base + KIDS_SRC);
+    } catch (err) {
+      console.warn('[Muizz] playing kids failed to load:', err);
+      return;
+    }
+    if (disposed) {
+      disposePeopleSource({ scene: gltf.scene });
+      return;
+    }
+    const clips = {};
+    for (const clip of (gltf.animations || [])) clips[clip.name] = clip;
+    const required = ['Run', 'BallBounce'];
+    const missing = required.filter((name) => !clips[name]);
+    if (missing.length) {
+      console.warn('[Muizz] playing kids missing clips:', missing);
+      disposePeopleSource({ scene: gltf.scene });
+      return;
+    }
+    const template = gltf.scene;
+    template.name = 'muizz-kids-template';
+    template.traverse((o) => {
+      if (o.isMesh || o.isSkinnedMesh) {
+        o.castShadow = false;
+        o.receiveShadow = false;
+        o.frustumCulled = false;
+      }
+    });
+
+    const groups = [];
+    for (let gi = 0; gi < KIDS_GROUP_DEFS.length; gi++) {
+      const def = KIDS_GROUP_DEFS[gi];
+      const sceneObj = cloneSkinned(template);
+      sceneObj.name = `muizz-kids-model-${gi}`;
+      // The pack includes a sand disc under the group; the street already has ground.
+      const playground = sceneObj.getObjectByName('PlayGround');
+      if (playground) playground.visible = false;
+
+      const mixers = [];
+      const kids = [];
+      for (const role of KIDS_ROLES) {
+        const node = sceneObj.getObjectByName(role.node);
+        if (!node) {
+          console.warn('[Muizz] playing kids missing armature:', role.node);
+          continue;
+        }
+        const clip = clips[role.clip];
+        const tracks = clipTracksForNode(clip, node);
+        if (!tracks.length) {
+          console.warn('[Muizz] playing kids empty tracks:', role.node, role.clip);
+          continue;
+        }
+        const phase = (role.phaseFrac + def.phaseFrac) % 1;
+        const mixer = new T.AnimationMixer(node);
+        const action = mixer.clipAction(new T.AnimationClip(role.clip, clip.duration, tracks));
+        action.setLoop(T.LoopRepeat, Infinity);
+        action.clampWhenFinished = false;
+        action.enabled = true;
+        action.time = phase * clip.duration;
+        action.play();
+        mixers.push(mixer);
+        kids.push({ ...role, phaseFrac: phase, node, action, mixer });
+        node.userData.kidsRole = role.role;
+        node.userData.kidsClip = role.clip;
+        node.userData.phaseFrac = phase;
+      }
+
+      const ballNode = sceneObj.getObjectByName(KIDS_BALL_NODE);
+      let ballAction = null;
+      let ballMixer = null;
+      if (ballNode) {
+        const ballTracks = clipTracksForNode(clips.BallBounce, ballNode);
+        if (ballTracks.length) {
+          ballMixer = new T.AnimationMixer(ballNode);
+          ballAction = ballMixer.clipAction(new T.AnimationClip('BallBounce', clips.BallBounce.duration, ballTracks));
+          ballAction.setLoop(T.LoopRepeat, Infinity);
+          ballAction.clampWhenFinished = false;
+          ballAction.enabled = true;
+          // Keep the ball bounce locked to the pack's running phase.
+          const lead = kids.find((k) => k.role === 'lead');
+          const phase = lead ? lead.phaseFrac : def.phaseFrac;
+          ballAction.time = (phase % 1) * clips.BallBounce.duration;
+          ballAction.play();
+          mixers.push(ballMixer);
+          ballNode.userData.kidsClip = 'BallBounce';
+        }
+      }
+
+      const groupRoot = new T.Group();
+      groupRoot.name = `muizz-kids-group-${gi}`;
+      groupRoot.position.set(def.x, 0, def.zStart);
+      groupRoot.rotation.set(0, Math.PI, 0);
+      groupRoot.scale.setScalar(1);
+      groupRoot.add(sceneObj);
+      kidsRoot.add(groupRoot);
+
+      const span = def.zStart - def.zEnd;
+      const startZ = def.zStart - span * def.startFrac;
+      const group = {
+        def,
+        root: groupRoot,
+        source: sceneObj,
+        mixers,
+        kids,
+        ballAction,
+        ballMixer,
+        ballNode,
+        z: startZ,
+        dir: -1, // running down the street toward Al-Hakim Mosque
+        yaw: Math.PI,
+      };
+      groupRoot.position.set(def.x, 0, startZ);
+      groups.push(group);
+    }
+    if (!groups.length) {
+      disposePeopleSource({ scene: template });
+      return;
+    }
+    kidsRoot.visible = true;
+    for (const g of groups) {
+      for (const mixer of g.mixers) mixer.update(0);
+    }
+    kidsRoot.updateMatrixWorld(true);
+
+    kidsState = { template, groups };
+    const ud = kidsRoot.userData;
+    ud.loaded = true;
+    ud.count = groups.length;
+    ud.clips = required.slice();
+    ud.groups = groups.map((g) => ({
+      x: g.def.x,
+      zStart: g.def.zStart,
+      zEnd: g.def.zEnd,
+      speed: g.def.speed,
+      startZ: g.z,
+      yaw: g.yaw,
+      roles: g.kids.map((k) => ({ node: k.node.name, role: k.role, clip: k.clip, phaseFrac: k.phaseFrac })),
+    }));
+    ud.roles = ud.groups[0].roles;
+    ud.ballClip = 'BallBounce';
+    ud.ballSyncedToRun = !!(groups.every((g) => g.ballAction && g.kids.some((k) => k.role === 'lead' && k.clip === 'Run')));
+    ud.x = KIDS_GROUP_DEFS[0].x;
+    ud.z = groups[0].z;
+    ud.yaw = Math.PI;
+  }
+
+  function updateKids(dt) {
+    if (!kidsState) return;
+    const stepDt = Math.max(0, Math.min(dt || 0, 0.05));
+    for (const g of kidsState.groups) {
+      for (const mixer of g.mixers) mixer.update(stepDt);
+      if (stepDt > 0) {
+        const { zStart, zEnd, speed } = g.def;
+        g.z += speed * g.dir * stepDt;
+        if (g.z <= zEnd) { g.z = zEnd; g.dir = 1; }
+        else if (g.z >= zStart) { g.z = zStart; g.dir = -1; }
+        const targetYaw = g.dir < 0 ? Math.PI : 0;
+        let da = targetYaw - g.root.rotation.y;
+        da = Math.atan2(Math.sin(da), Math.cos(da));
+        // Quick but readable turn at the ends of the stretch.
+        g.root.rotation.y += da * Math.min(1, stepDt * 7);
+        g.root.position.set(g.def.x, 0, g.z);
+      }
+    }
+  }
+
+  // ----------------------------- Lazy GLB karo cart -----------------------------
+  const KARO_CART_SRC = 'EgyptianKaroCart.glb';
+  const KARO_CART_SPEED = 1.78; // m/s: WheelRoll does 360° per 1.375s on r≈0.39m wheels
+  const KARO_CART_X = 1.72; // right-hand side of the street, clear of the running path
+  const KARO_CART_AVOID_X = -1.05; // swings just left of right-side street props
+  const KARO_CART_AVOID_BLEND = 8; // metres used to ease out/in around a prop
+  const KARO_CART_HALF_FRONT = 2.04; // own Z footprint ahead of the group origin
+  const KARO_CART_HALF_BACK = 1.31; // own Z footprint behind the group origin
+  const KARO_CART_START_Z = -4;
+  const KARO_CART_END_Z = -478;
+  const KARO_CART_STOPS = [-18, -80, -132, -190, -236, -288, -330, -386, -428, -470];
+  const KARO_CART_IDLE_TIME = 3.6;
+  const KARO_CART_STOP_RATE = 0.75; // motion factor lost per second while braking
+  const KARO_CART_START_RATE = 0.55; // motion factor gained per second when leaving
+  const KARO_CART_WALK_CLIPS = ['DonkeyWalk', 'DriverWalk', 'WheelRoll', 'CartBob'];
+  const KARO_CART_CLIPS = [...KARO_CART_WALK_CLIPS, 'DriverIdle'];
+  // Three carts spread along Al-Muizz Street; the extra two drivers wear
+  // different galabeya colours so the copies never read as clones.
+  const KARO_CART_DEFS = [
+    { startZ: -4, tint: null },
+    { startZ: -160, tint: { key: 'crimson', rgb: [0.58, 0.12, 0.10] } },
+    { startZ: -318, tint: { key: 'emerald', rgb: [0.08, 0.40, 0.20] } },
+  ];
+  // Right-hand obstacles the cart has to steer around so it never clips through
+  // crates, pots, barriers, or parked vendor carts on the street.
+  const KARO_CART_AVOIDS = obstacles
+    .filter((o) => o.x > 0.5)
+    .map((o) => ({ z: o.z, halfLen: o.shape === 'box' ? o.hz : o.r }));
+
+  const karoStates = [];
+  const karoRoot = new T.Group();
+  karoRoot.name = 'muizz-karo-cart';
+  root.add(karoRoot);
+
+  function disposeKaroCart() {
+    for (const cart of karoStates) {
+      try {
+        cart.mixer.stopAllAction();
+        cart.mixer.uncacheRoot(cart.model);
+      } catch {}
+      disposePeopleSource({ scene: cart.root });
+    }
+    karoStates.length = 0;
+  }
+
+  function karoLaneXAt(z) {
+    const blend = KARO_CART_AVOID_BLEND;
+    for (const a of KARO_CART_AVOIDS) {
+      // While the cart's footprint overlaps the prop's Z span, hold the inner lane.
+      const holdEnd = a.z + a.halfLen + KARO_CART_HALF_FRONT + 0.4;
+      const holdStart = a.z - a.halfLen - KARO_CART_HALF_BACK - 0.4;
+      if (z > holdEnd + blend || z < holdStart - blend) continue;
+      if (z > holdEnd) {
+        const t = (holdEnd + blend - z) / blend;
+        const s = t * t * (3 - 2 * t);
+        return KARO_CART_X + (KARO_CART_AVOID_X - KARO_CART_X) * s;
+      }
+      if (z >= holdStart) return KARO_CART_AVOID_X;
+      const t = (z - (holdStart - blend)) / blend;
+      const s = t * t * (3 - 2 * t);
+      return KARO_CART_AVOID_X + (KARO_CART_X - KARO_CART_AVOID_X) * s;
+    }
+    return KARO_CART_X;
+  }
+
+  function karoPlayerInPath(cart, playerPos, margin = 0) {
+    if (!playerPos) return false;
+    const dx = playerPos.x - cart.x;
+    const dz = playerPos.z - cart.z;
+    const cos = Math.cos(cart.rotY);
+    const sin = Math.sin(cart.rotY);
+    const lx = dx * cos - dz * sin;
+    const lz = dx * sin + dz * cos;
+    return lx > -1.55 - margin && lx < 0.95 + margin && lz > 1.4 - margin && lz < 5.2 + margin;
+  }
+
+  function applyKaroCartPose(cart) {
+    cart.x = karoLaneXAt(cart.z);
+    // Face the direction of travel (local +Z points forward); ahead/behind sample
+    // gives the slight heading change while easing around a prop.
+    const dx = karoLaneXAt(cart.z - 0.5) - karoLaneXAt(cart.z + 0.5);
+    cart.rotY = Math.atan2(dx, -1);
+    cart.root.position.set(cart.x, 0, cart.z);
+    cart.root.rotation.set(0, cart.rotY, 0);
+    const m = cart.motion;
+    for (const name of KARO_CART_WALK_CLIPS) {
+      const a = cart.actions[name];
+      a.setEffectiveTimeScale(m);
+      a.setEffectiveWeight(name === 'DriverWalk' ? m : 1);
+    }
+    const idle = cart.actions.DriverIdle;
+    idle.setEffectiveTimeScale(1);
+    idle.setEffectiveWeight(1 - m);
+    const ud = cart.root.userData;
+    ud.state = cart.state;
+    ud.motion = +m.toFixed(3);
+    ud.z = +cart.z.toFixed(2);
+    ud.x = +cart.x.toFixed(2);
+    ud.nextStopIndex = cart.nextStopIndex;
+    ud.idle = cart.state === 'idle';
+    ud.yielding = !!cart.yielding;
+  }
+
+  function applyKaroDriverTint(model, tint) {
+    if (!tint) return;
+    const target = tint.rgb.map((v) => v.toFixed(3)).join(', ');
+    model.traverse((o) => {
+      if (!o.isMesh && !o.isSkinnedMesh) return;
+      if (o.name !== 'DriverEgyptian') return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      const recolored = mats.map((mat) => {
+        if (!mat) return mat;
+        const m = mat.clone();
+        m.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec3 c = diffuseColor.rgb;
+  float luma = dot(c, vec3(0.299, 0.587, 0.114));
+  float mask = smoothstep(0.04, 0.14, c.b - c.r) * smoothstep(0.25, 0.5, luma);
+  vec3 target = vec3(${target});
+  float fold = clamp(luma * 1.45, 0.28, 1.35);
+  diffuseColor.rgb = mix(c, target * fold, mask);
+}`);
+        };
+        m.customProgramCacheKey = () => `muizz-karo-driver-${tint.key}`;
+        m.needsUpdate = true;
+        return m;
+      });
+      o.material = Array.isArray(o.material) ? recolored : recolored[0];
+    });
+  }
+
+  async function loadKaroCart() {
+    const slash = url.lastIndexOf('/');
+    const cartUrl = url.slice(0, slash + 1) + KARO_CART_SRC;
+    let gltf;
+    try {
+      gltf = await new GLTFLoader().loadAsync(cartUrl);
+    } catch (err) {
+      console.warn('[Muizz] karo cart failed to load:', err);
+      return;
+    }
+    if (disposed) {
+      disposePeopleSource({ scene: gltf.scene });
+      return;
+    }
+    const clips = {};
+    for (const clip of (gltf.animations || [])) clips[clip.name] = clip;
+    const missing = KARO_CART_CLIPS.filter((name) => !clips[name]);
+    if (missing.length) {
+      console.warn('[Muizz] karo cart missing clips:', missing);
+      disposePeopleSource({ scene: gltf.scene });
+      return;
+    }
+    const sourceModel = gltf.scene;
+    sourceModel.name = 'muizz-karo-cart-source';
+    sourceModel.traverse((o) => {
+      if (o.isMesh || o.isSkinnedMesh) {
+        o.castShadow = false;
+        o.receiveShadow = false;
+        o.frustumCulled = false;
+      }
+    });
+    for (let i = 0; i < KARO_CART_DEFS.length; i++) {
+      const def = KARO_CART_DEFS[i];
+      const model = i === 0 ? sourceModel : cloneSkinned(sourceModel);
+      model.name = `muizz-karo-cart-model-${i}`;
+      applyKaroDriverTint(model, def.tint);
+      const unitRoot = new T.Group();
+      unitRoot.name = `muizz-karo-cart-${i}`;
+      unitRoot.add(model);
+      karoRoot.add(unitRoot);
+      const mixer = new T.AnimationMixer(model);
+      const actions = {};
+      for (const name of KARO_CART_CLIPS) {
+        const action = mixer.clipAction(clips[name]);
+        action.setLoop(T.LoopRepeat, Infinity);
+        action.clampWhenFinished = false;
+        action.enabled = true;
+        action.setEffectiveTimeScale(1);
+        action.setEffectiveWeight(name === 'DriverIdle' ? 0 : 1);
+        // Stagger each cart's gait slightly so the copies do not move in lockstep.
+        action.time = (i * 0.37 % 1) * action.getClip().duration;
+        action.play();
+        actions[name] = action;
+      }
+      const startZ = def.startZ;
+      const nextStopIndex = Math.max(0, KARO_CART_STOPS.findIndex((s) => s < startZ));
+      const cart = {
+        index: i,
+        root: unitRoot,
+        model,
+        mixer,
+        actions,
+        x: KARO_CART_X,
+        z: startZ,
+        rotY: Math.PI,
+        motion: 1,
+        state: 'walk',
+        nextStopIndex,
+        idleTimer: 0,
+        yielding: false,
+        speed: KARO_CART_SPEED,
+        tint: def.tint ? def.tint.key : 'original',
+      };
+      karoStates.push(cart);
+      const ud = unitRoot.userData;
+      ud.index = i;
+      ud.tint = cart.tint;
+      ud.actions = actions;
+      applyKaroCartPose(cart);
+      mixer.update(0);
+    }
+    karoRoot.visible = true;
+    const ud = karoRoot.userData;
+    ud.loaded = true;
+    ud.count = karoStates.length;
+    ud.speed = KARO_CART_SPEED;
+    ud.clips = KARO_CART_CLIPS.slice();
+    ud.stops = KARO_CART_STOPS.slice();
+    ud.idleTime = KARO_CART_IDLE_TIME;
+    ud.carts = karoStates.map((c) => c.root);
+  }
+
+  function updateKaroCart(elapsed, dt, playerPos) {
+    if (!karoStates.length) return;
+    const stepDt = Math.max(0, Math.min(dt || 0, 0.05));
+    for (const cart of karoStates) {
+      if (stepDt > 0) {
+        switch (cart.state) {
+          case 'walk': {
+            // Yield to the runner if they step in front of the cart.
+            if (karoPlayerInPath(cart, playerPos, 0)) {
+              cart.yielding = true;
+              cart.state = 'stopping';
+              break;
+            }
+            const stopZ = KARO_CART_STOPS[cart.nextStopIndex];
+            if (stopZ != null) {
+              const dist = cart.z - stopZ;
+              const brakeDist = cart.speed * cart.motion * cart.motion / (2 * KARO_CART_STOP_RATE);
+              if (dist <= brakeDist + 0.02) {
+                cart.yielding = false;
+                cart.state = 'stopping';
+                break;
+              }
+            }
+            cart.motion = Math.min(1, cart.motion + stepDt * KARO_CART_START_RATE);
+            cart.z -= cart.speed * cart.motion * stepDt;
+            if (cart.z <= KARO_CART_END_Z) {
+              cart.z = KARO_CART_START_Z;
+              cart.nextStopIndex = 0;
+              cart.yielding = false;
+            }
+            break;
+          }
+          case 'stopping': {
+            const stopZ = cart.yielding ? null : KARO_CART_STOPS[cart.nextStopIndex];
+            cart.motion = Math.max(0, cart.motion - stepDt * KARO_CART_STOP_RATE);
+            const nextZ = cart.z - cart.speed * cart.motion * stepDt;
+            if (cart.motion <= 0.001 || (stopZ != null && nextZ <= stopZ)) {
+              cart.motion = 0;
+              cart.z = stopZ != null ? stopZ : nextZ;
+              cart.state = 'idle';
+              cart.idleTimer = 0;
+              if (stopZ != null) cart.nextStopIndex++;
+            } else {
+              cart.z = nextZ;
+            }
+            break;
+          }
+          case 'idle': {
+            cart.motion = 0;
+            if (!cart.yielding && karoPlayerInPath(cart, playerPos, 0)) {
+              cart.yielding = true;
+              cart.idleTimer = 0;
+            }
+            cart.idleTimer += stepDt;
+            if (cart.yielding) {
+              if (!karoPlayerInPath(cart, playerPos, 1.2)) {
+                cart.yielding = false;
+                cart.state = 'starting';
+              }
+            } else if (cart.idleTimer >= KARO_CART_IDLE_TIME) {
+              cart.state = 'starting';
+            }
+            break;
+          }
+          case 'starting': {
+            if (karoPlayerInPath(cart, playerPos, 0)) {
+              cart.yielding = true;
+              cart.state = 'stopping';
+              break;
+            }
+            cart.motion = Math.min(1, cart.motion + stepDt * KARO_CART_START_RATE);
+            cart.z -= cart.speed * cart.motion * stepDt;
+            if (cart.motion >= 1) cart.state = 'walk';
+            if (cart.z <= KARO_CART_END_Z) {
+              cart.z = KARO_CART_START_Z;
+              cart.nextStopIndex = 1; // first stop follows immediately
+              cart.state = 'walk';
+              cart.motion = 1;
+              cart.yielding = false;
+            }
+            break;
+          }
+        }
+      }
+      applyKaroCartPose(cart);
+      cart.mixer.update(stepDt);
     }
   }
 
@@ -1618,6 +2235,9 @@ vec3 muizzGalabeyaTarget(float idx) {
     finish.ring2.scale.setScalar(1 + Math.sin(elapsed * 2.1 + 1.2) * 0.04);
 
     updateStreetPeople(elapsed, dt, playerPos);
+    updateKaroCart(elapsed, dt, playerPos);
+    updateKids(dt);
+    updateRamadan(dt);
 
     for (const v of visitorNodes) {
       v.node.rotation.y = v.baseRotY + Math.sin(elapsed * 0.8 + v.phase) * 0.08;
@@ -1625,15 +2245,231 @@ vec3 muizzGalabeyaTarget(float idx) {
     }
   }
 
+  // ----------------------------- Procedural side props: bicycle with sack (العجلة بالشوال) -----------------------------
+  function addBikeWithSack(x, z, rotY = 0, scale = 1) {
+    const g = new T.Group();
+    g.name = 'muizz-bike-sack';
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    g.scale.setScalar(scale);
+
+    const metalMat = makeMat(0x5a646d, 0.72, 0.28);
+    const rubberMat = makeMat(0x1e1f22, 0.9, 0.08);
+    const frameMat = makeMat(0x2f7a4f, 0.55, 0.2);
+    const seatMat = makeMat(0x3b2a1d, 0.85, 0.06);
+    const sackMat = makeMat(0xcdb07a, 0.95, 0.03);
+    const ropeMat = makeMat(0x8a6a42, 0.9, 0.04);
+
+    const wheelGeo = new T.TorusGeometry(0.34, 0.05, 10, 18);
+    const rimGeo = new T.TorusGeometry(0.24, 0.02, 8, 16);
+    const hubGeo = new T.CylinderGeometry(0.035, 0.035, 0.08, 10);
+    const spokeGeo = new T.BoxGeometry(0.015, 0.46, 0.015);
+
+    const makeWheel = (wx, wz) => {
+      const w = new T.Group();
+      w.position.set(wx, 0.34, wz);
+      const tire = new T.Mesh(wheelGeo, rubberMat);
+      tire.rotation.y = Math.PI / 2;
+      w.add(tire);
+      const rim = new T.Mesh(rimGeo, metalMat);
+      rim.rotation.y = Math.PI / 2;
+      w.add(rim);
+      const hub = new T.Mesh(hubGeo, metalMat);
+      hub.rotation.z = Math.PI / 2;
+      w.add(hub);
+      for (let i = 0; i < 4; i++) {
+        const spoke = new T.Mesh(spokeGeo, metalMat);
+        spoke.rotation.y = Math.PI / 2;
+        spoke.rotation.z = (Math.PI / 4) * i;
+        w.add(spoke);
+      }
+      return w;
+    };
+
+    g.add(makeWheel(0, -0.55));
+    g.add(makeWheel(0, 0.55));
+
+    const frameBar = (sx, sy, sz, ex, ey, ez, r = 0.035) => {
+      const dx = ex - sx, dy = ey - sy, dz = ez - sz;
+      const len = Math.hypot(dx, dy, dz) || 0.001;
+      const geo = new T.CylinderGeometry(r, r, len, 8);
+      const mesh = new T.Mesh(geo, frameMat);
+      mesh.position.set((sx + ex) / 2, (sy + ey) / 2, (sz + ez) / 2);
+      mesh.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(dx / len, dy / len, dz / len));
+      g.add(mesh);
+    };
+
+    frameBar(0, 0.34, -0.55, 0, 0.72, -0.05);
+    frameBar(0, 0.34, 0.55, 0, 0.72, -0.05);
+    frameBar(0, 0.72, -0.05, 0, 0.92, -0.42);
+    frameBar(0, 0.72, -0.05, 0, 0.68, 0.42);
+    frameBar(0, 0.68, 0.42, 0, 0.98, 0.48);
+    frameBar(0, 0.98, 0.48, -0.22, 1.02, 0.48, 0.03);
+    frameBar(0, 0.98, 0.48, 0.22, 1.02, 0.48, 0.03);
+    frameBar(0, 0.34, -0.55, 0, 0.34, 0.55, 0.028);
+
+    const seat = new T.Mesh(new T.BoxGeometry(0.22, 0.05, 0.28), seatMat);
+    seat.position.set(0, 0.74, -0.14);
+    g.add(seat);
+
+    // Rear rack + sack (الشوال)
+    const rack = new T.Mesh(new T.BoxGeometry(0.34, 0.03, 0.42), metalMat);
+    rack.position.set(0, 0.56, -0.62);
+    g.add(rack);
+    const sack = new T.Mesh(new T.SphereGeometry(0.28, 12, 10), sackMat);
+    sack.scale.set(1, 0.78, 1.15);
+    sack.position.set(0, 0.8, -0.64);
+    g.add(sack);
+    const rope = new T.Mesh(new T.TorusGeometry(0.18, 0.018, 8, 16), ropeMat);
+    rope.position.set(0, 0.82, -0.64);
+    rope.rotation.x = Math.PI / 2;
+    g.add(rope);
+
+    // Small kickstand shadow feel / support
+    const stand = new T.Mesh(new T.CylinderGeometry(0.02, 0.02, 0.36, 6), metalMat);
+    stand.position.set(0.18, 0.2, -0.1);
+    stand.rotation.z = 0.45;
+    g.add(stand);
+
+    root.add(g);
+    return g;
+  }
+
+  // Place a couple of bikes with sacks on the sidewalk sides (never on the run path).
+  addBikeWithSack(-4.8, -86, 0.35, 1.0);
+  addBikeWithSack(4.9, -248, -0.45, 0.96);
+  addBikeWithSack(-4.7, -392, 0.18, 1.0);
+
+  // ----------------------------- Lazy Ramadan decorations (zeina) -----------------------------
+  const RAMADAN_DECOR_SRC = 'RamadanDecor_Span.glb';
+  const RAMADAN_DECOR_EVERY = 22; // metres between spans
+  const RAMADAN_DECOR_Y = 5.8; // hangs above the street, clear of the runner
+  const ramadanRoot = new T.Group();
+  ramadanRoot.name = 'muizz-ramadan-zeina';
+  root.add(ramadanRoot);
+  let ramadanState = null;
+
+  async function loadRamadanDecor() {
+    if (ramadanState || disposed) return;
+    const slash = url.lastIndexOf('/');
+    const decorUrl = url.slice(0, slash + 1) + RAMADAN_DECOR_SRC;
+    let gltf;
+    try {
+      gltf = await new GLTFLoader().loadAsync(decorUrl);
+    } catch (err) {
+      console.warn('[Muizz] Ramadan decor failed to load:', err);
+      return;
+    }
+    if (disposed) {
+      disposePeopleSource({ scene: gltf.scene });
+      return;
+    }
+    const source = gltf.scene;
+    source.name = 'muizz-ramadan-source';
+    source.traverse((o) => {
+      if (o.isMesh || o.isSkinnedMesh) {
+        o.castShadow = false;
+        o.receiveShadow = false;
+        o.frustumCulled = false;
+      }
+    });
+    const clips = {};
+    for (const clip of (gltf.animations || [])) clips[clip.name] = clip;
+    const swayClip = clips.Sway || clips.sway || null;
+    const glowClip = clips.GlowPulse || clips.glowPulse || clips.Glow || null;
+
+    const spans = [];
+    // Hang spans along the street; keep them above the path (no collision).
+    for (let z = -10, i = 0; z >= -490; z -= RAMADAN_DECOR_EVERY, i++) {
+      const span = cloneSkinned(source);
+      span.name = `muizz-ramadan-span-${i}`;
+      span.position.set(0, RAMADAN_DECOR_Y, z);
+      span.rotation.y = 0;
+      span.scale.setScalar(1);
+      ramadanRoot.add(span);
+      let mixer = null;
+      const actions = {};
+      if (swayClip || glowClip) {
+        mixer = new T.AnimationMixer(span);
+        if (swayClip) {
+          const a = mixer.clipAction(swayClip);
+          a.setLoop(T.LoopRepeat, Infinity);
+          a.enabled = true;
+          a.time = ((i * 0.37) % 1) * (swayClip.duration || 1);
+          a.play();
+          actions.Sway = a;
+        }
+        if (glowClip) {
+          const a = mixer.clipAction(glowClip);
+          a.setLoop(T.LoopRepeat, Infinity);
+          a.enabled = true;
+          a.time = ((i * 0.53 + 0.2) % 1) * (glowClip.duration || 1);
+          a.play();
+          actions.GlowPulse = a;
+        }
+        mixer.update(0);
+      }
+      spans.push({ root: span, mixer, actions });
+    }
+
+    // A few warm point lights for the whole street (kept small for perf).
+    const lanternLights = [];
+    const lightZs = [-40, -140, -260, -380];
+    for (let i = 0; i < lightZs.length; i++) {
+      const pl = new T.PointLight(0xffd38a, 0.22, 22, 2);
+      pl.position.set(0, 5.2, lightZs[i]);
+      ramadanRoot.add(pl);
+      lanternLights.push(pl);
+    }
+
+    ramadanRoot.visible = true;
+    ramadanState = { source, spans, lanternLights, clips: Object.keys(clips) };
+    ramadanRoot.userData.loaded = true;
+    ramadanRoot.userData.count = spans.length;
+    ramadanRoot.userData.clips = Object.keys(clips);
+  }
+
+  function updateRamadan(dt) {
+    if (!ramadanState) return;
+    const stepDt = Math.max(0, Math.min(dt || 0, 0.05));
+    if (stepDt <= 0) return;
+    for (const s of ramadanState.spans) {
+      if (s.mixer) s.mixer.update(stepDt);
+    }
+  }
+
   function dispose() {
     if (disposed) return;
     disposed = true;
+    if (ramadanState) {
+      for (const s of ramadanState.spans) {
+        try { if (s.mixer) { s.mixer.stopAllAction(); s.mixer.uncacheRoot(s.root); } } catch {}
+      }
+      for (const pl of ramadanState.lanternLights) {
+        try { pl.dispose?.(); } catch {}
+      }
+      disposePeopleSource({ scene: ramadanState.source });
+      ramadanState = null;
+    }
+    ramadanRoot.removeFromParent();
     if (peopleState) {
       for (const slot of peopleState.slots) {
         try { slot.mixer.stopAllAction(); slot.mixer.uncacheRoot(slot.root); } catch {}
       }
       peopleState = null;
     }
+    if (kidsState) {
+      for (const g of kidsState.groups) {
+        for (const mixer of g.mixers) {
+          try { mixer.stopAllAction(); mixer.uncacheRoot(g.source); } catch {}
+        }
+      }
+      disposePeopleSource({ scene: kidsState.template });
+      kidsState = null;
+    }
+    kidsRoot.removeFromParent();
+    disposeKaroCart();
+    karoRoot.removeFromParent();
     const geoSet = new Set();
     const matSet = new Set();
     const texSet = new Set(modelTextures);
@@ -1657,8 +2493,11 @@ vec3 muizzGalabeyaTarget(float idx) {
     scene.fog = oldFog;
   }
 
-  // Fetch the street people only after the Muizz map itself is ready.
+  // Fetch the street people, playing kids, karo carts, and Ramadan decor only after the Muizz map itself is ready.
   loadStreetPeople().catch((err) => console.warn('[Muizz] street people load failed:', err));
+  loadKaroCart().catch((err) => console.warn('[Muizz] karo cart load failed:', err));
+  loadKids().catch((err) => console.warn('[Muizz] playing kids load failed:', err));
+  loadRamadanDecor().catch((err) => console.warn('[Muizz] Ramadan decor load failed:', err));
 
   // Give the new additions their first pose immediately.
   update(0, 0, null);

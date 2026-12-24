@@ -32,6 +32,10 @@ const SIDE_RIGHT = 6;
 const RASHIDA_TOP_SPEED = 7.1;
 const TROT_SPEED = 4.6;
 const CATCHUP_SPEED = 5.6;
+// When Bakkar calls her, she sprints back along the ground until she reaches
+// his side; faster than Bakkar so she truly catches up even while he runs.
+const RETURN_SPEED = 10.8;
+const RETURN_STOP_DIST = 2.1;
 
 function damp(a, b, lambda, dt) { return THREE.MathUtils.lerp(a, b, 1 - Math.exp(-lambda * dt)); }
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
@@ -39,30 +43,39 @@ function rand(min, max) { return min + Math.random() * (max - min); }
 
 export function createRashida(scene, baseUrl) {
   const loader = new THREE.TextureLoader();
-  const textures = FRAME_NAMES.map((name) => {
-    const t = loader.load(baseUrl + 'rashida/' + name);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.minFilter = THREE.LinearFilter;
-    t.magFilter = THREE.LinearFilter;
-    t.generateMipmaps = false;
-    return t;
-  });
-  const backwalk = Array.from({ length: 12 }, (_, i) => {
-    const n = String(i + 1).padStart(2, '0');
-    const t = loader.load(baseUrl + 'rashida-backwalk/rashida_backwalk_' + n + '.png');
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.minFilter = THREE.LinearFilter;
-    t.magFilter = THREE.LinearFilter;
-    t.generateMipmaps = false;
-    return t;
-  });
+  const textures = new Array(FRAME_NAMES.length).fill(null);
+  const backwalk = new Array(12).fill(null);
+  let texturesLoaded = false;
+  let texturesLoading = false;
+  function ensureTextures() {
+    if (texturesLoaded || texturesLoading) return;
+    texturesLoading = true;
+    for (let i = 0; i < FRAME_NAMES.length; i++) {
+      const t = loader.load(baseUrl + 'rashida/' + FRAME_NAMES[i]);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.minFilter = THREE.LinearFilter;
+      t.magFilter = THREE.LinearFilter;
+      t.generateMipmaps = false;
+      textures[i] = t;
+    }
+    for (let i = 0; i < 12; i++) {
+      const n = String(i + 1).padStart(2, '0');
+      const t = loader.load(baseUrl + 'rashida-backwalk/rashida_backwalk_' + n + '.png');
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.minFilter = THREE.LinearFilter;
+      t.magFilter = THREE.LinearFilter;
+      t.generateMipmaps = false;
+      backwalk[i] = t;
+    }
+    texturesLoaded = true;
+  }
 
   const height = 2.05 * 0.60;
   const width = height;
   const geo = new THREE.PlaneGeometry(width, height);
   geo.translate(0, height / 2, 0);
   const mat = new THREE.MeshBasicMaterial({
-    map: backwalk[0],
+    map: null,
     transparent: true,
     alphaTest: 0.08,
     depthWrite: false,
@@ -106,6 +119,7 @@ export function createRashida(scene, baseUrl) {
   let mode = 'behind'; // behind | ahead | orbit | chew
   let lastMode = 'orbit';
   let modeTimer = 1.4;
+  let returning = false;
   let targetFwd = -2.2;
   let targetSide = 0.7;
   let orbitAngle = 0;
@@ -186,35 +200,22 @@ export function createRashida(scene, baseUrl) {
     }
   }
 
-  function respawnAround(player) {
-    const heading = player.heading || 0;
-    const fx = -Math.sin(heading), fz = -Math.cos(heading);
-    const rx = -fz, rz = fx;
-    // Mix of ahead and behind so she turns up both in front of and behind Bakkar.
-    const ahead = Math.random() < 0.55;
-    const fwd = ahead ? rand(3.4, 5.2) : -rand(1.4, 2.1);
-    const side = ahead ? rand(-0.75, 0.75) : (Math.random() < 0.5 ? -1 : 1) * rand(1.2, 1.9);
-    pos.set(
-      player.pos.x + fx * fwd + rx * side,
-      player.pos.y,
-      player.pos.z + fz * fwd + rz * side,
-    );
-    vel.set(0, 0, 0);
-    startHop(3.0);
-    lastMode = ahead ? 'ahead' : 'behind';
-    mode = lastMode;
-    if (ahead) {
-      targetFwd = rand(2.1, 3.0);
-      targetSide = rand(-0.8, 0.8);
-    } else {
-      targetFwd = -rand(1.5, 2.2);
-      targetSide = (Math.random() < 0.5 ? -1 : 1) * rand(1.15, 1.9);
-    }
-    modeTimer = rand(1.5, 2.4);
-    walkClock = 0; walkFrame = 0; backClock = 0; backFrame = 0;
+  function recall() {
+    // No teleport and no sky-drop: just switch her into sprint-home mode and
+    // let update() run her back along the ground to Bakkar's side.
+    returning = true;
+    airY = 0;
+    hopVy = 0;
+    hopTimer = 0;
+    hopCooldown = 1.4;
+    mode = 'behind';
+    lastMode = 'behind';
+    modeTimer = 1.4;
   }
 
   function reset(x, y, z, heading = 0) {
+    ensureTextures();
+    if (!mat.map && backwalk[0]) mat.map = backwalk[0];
     const fx = -Math.sin(heading), fz = -Math.cos(heading);
     const rx = -fz, rz = fx;
     // Start just behind and to the left of Bakkar, inside the opening frame.
@@ -225,6 +226,7 @@ export function createRashida(scene, baseUrl) {
     idleTimer = 0; idleSwitch = 0; hopTimer = 0; hopVy = 0; airY = 0; hopCooldown = 2.4;
     bob = 0; rock = 0;
     mode = 'behind'; lastMode = 'orbit'; modeTimer = 1.4;
+    returning = false;
     targetFwd = -2.2; targetSide = 0.7;
     orbitAngle = Math.atan2(pos.z - z, pos.x - x);
     orbitDir = 1; orbitRadius = 2.7; orbitSpeed = 1.1;
@@ -235,6 +237,7 @@ export function createRashida(scene, baseUrl) {
   }
 
   function update(dt, player, camera, elapsed) {
+    ensureTextures();
     const heading = player.heading || 0;
     const fx = -Math.sin(heading), fz = -Math.cos(heading); // player's forward
     const rx = -fz, rz = fx; // player's right
@@ -244,61 +247,68 @@ export function createRashida(scene, baseUrl) {
     let dz = pos.z - player.pos.z;
     let distToPlayer = Math.hypot(dx, dz);
 
-    // If she has trailed far off-screen, let her pop back in on either side of Bakkar.
-    const onScreen = isOnScreen(pos.x, pos.y + airY, pos.z, camera);
-    if ((distToPlayer > 9.0 && !onScreen) || distToPlayer > 14.0) {
-      respawnAround(player);
-      dx = pos.x - player.pos.x;
-      dz = pos.z - player.pos.z;
-      distToPlayer = Math.hypot(dx, dz);
+    if (!returning) {
+      modeTimer -= dt;
+      if (modeTimer <= 0) chooseMode(player, playerSpeed, distToPlayer);
     }
-
-    modeTimer -= dt;
-    if (modeTimer <= 0) chooseMode(player, playerSpeed, distToPlayer);
 
     let tx = pos.x;
     let tz = pos.z;
-    if (mode === 'ahead' || mode === 'behind') {
-      tx = player.pos.x + fx * targetFwd + rx * targetSide;
-      tz = player.pos.z + fz * targetFwd + rz * targetSide;
-    } else if (mode === 'orbit') {
-      orbitAngle += orbitDir * orbitSpeed * dt;
-      tx = player.pos.x + Math.cos(orbitAngle) * orbitRadius;
-      tz = player.pos.z + Math.sin(orbitAngle) * orbitRadius;
-    }
+    if (returning) {
+      // Sprint straight back to Bakkar along the ground.
+      tx = player.pos.x;
+      tz = player.pos.z;
+    } else {
+      if (mode === 'ahead' || mode === 'behind') {
+        tx = player.pos.x + fx * targetFwd + rx * targetSide;
+        tz = player.pos.z + fz * targetFwd + rz * targetSide;
+      } else if (mode === 'orbit') {
+        orbitAngle += orbitDir * orbitSpeed * dt;
+        tx = player.pos.x + Math.cos(orbitAngle) * orbitRadius;
+        tz = player.pos.z + Math.sin(orbitAngle) * orbitRadius;
+      }
 
-    // Keep her wandering within a generous radius, never inside Bakkar's feet.
-    const tdx = tx - player.pos.x;
-    const tdz = tz - player.pos.z;
-    const td = Math.hypot(tdx, tdz) || 1;
-    const maxT = 5.4;
-    const minT = 1.35;
-    if (td > maxT) {
-      tx = player.pos.x + (tdx / td) * maxT;
-      tz = player.pos.z + (tdz / td) * maxT;
-    } else if (td < minT) {
-      tx = player.pos.x + (tdx / td) * minT;
-      tz = player.pos.z + (tdz / td) * minT;
+      // Keep her wandering within a generous radius, never inside Bakkar's feet.
+      const tdx = tx - player.pos.x;
+      const tdz = tz - player.pos.z;
+      const td = Math.hypot(tdx, tdz) || 1;
+      const maxT = 5.4;
+      const minT = 1.35;
+      if (td > maxT) {
+        tx = player.pos.x + (tdx / td) * maxT;
+        tz = player.pos.z + (tdz / td) * maxT;
+      } else if (td < minT) {
+        tx = player.pos.x + (tdx / td) * minT;
+        tz = player.pos.z + (tdz / td) * minT;
+      }
     }
     target.set(tx, player.pos.y, tz);
 
     const toTx = target.x - pos.x;
     const toTz = target.z - pos.z;
     const distToTarget = Math.hypot(toTx, toTz);
-    const maxSpeed = distToPlayer > 6.4 ? RASHIDA_TOP_SPEED : distToPlayer > 4.4 ? CATCHUP_SPEED : TROT_SPEED;
+    const maxSpeed = returning ? RETURN_SPEED
+      : distToPlayer > 6.4 ? RASHIDA_TOP_SPEED : distToPlayer > 4.4 ? CATCHUP_SPEED : TROT_SPEED;
 
     let desiredVx = 0;
     let desiredVz = 0;
-    if (mode !== 'chew' && distToTarget > 0.18) {
+    if (returning) {
+      if (distToPlayer > 0.001) {
+        const sp = clamp(distToPlayer * 3.2, 2.2, RETURN_SPEED);
+        desiredVx = (-dx / distToPlayer) * sp;
+        desiredVz = (-dz / distToPlayer) * sp;
+      }
+    } else if (mode !== 'chew' && distToTarget > 0.18) {
       const sp = clamp(distToTarget * 1.45 + 0.5, 0.55, maxSpeed);
       desiredVx = (toTx / distToTarget) * sp;
       desiredVz = (toTz / distToTarget) * sp;
     }
-    vel.x = damp(vel.x, desiredVx, 7.0, dt);
-    vel.z = damp(vel.z, desiredVz, 7.0, dt);
+    vel.x = damp(vel.x, desiredVx, returning ? 12.0 : 7.0, dt);
+    vel.z = damp(vel.z, desiredVz, returning ? 12.0 : 7.0, dt);
     const spNow = Math.hypot(vel.x, vel.z);
-    if (spNow > RASHIDA_TOP_SPEED) {
-      const k = RASHIDA_TOP_SPEED / spNow;
+    const topSpeed = returning ? RETURN_SPEED : RASHIDA_TOP_SPEED;
+    if (spNow > topSpeed) {
+      const k = topSpeed / spNow;
       vel.x *= k;
       vel.z *= k;
     }
@@ -311,6 +321,15 @@ export function createRashida(scene, baseUrl) {
     dx = pos.x - player.pos.x;
     dz = pos.z - player.pos.z;
     distToPlayer = Math.hypot(dx, dz);
+    if (returning && distToPlayer <= RETURN_STOP_DIST) {
+      // Reached Bakkar's side: settle into a normal flanking walk beside him.
+      returning = false;
+      mode = 'behind';
+      lastMode = 'behind';
+      targetFwd = -1.8;
+      targetSide = (dx * rx + dz * rz) >= 0 ? 1.5 : -1.5;
+      modeTimer = rand(1.2, 1.8);
+    }
     const minGap = 1.05;
     if (distToPlayer < minGap && distToPlayer > 0.001) {
       const push = minGap - distToPlayer;
@@ -320,21 +339,27 @@ export function createRashida(scene, baseUrl) {
 
     pos.y = damp(pos.y, player.pos.y, 7.0, dt);
 
-    // Comedic little hops while trotting.
-    if (hopTimer > 0 || airY > 0) {
-      hopVy -= 11.5 * dt;
-      airY += hopVy * dt;
-      if (airY <= 0 && hopVy < 0) {
-        airY = 0;
-        hopVy = 0;
-        hopTimer = 0;
+    // Comedic little hops while trotting (never while sprinting home).
+    if (returning) {
+      airY = 0;
+      hopVy = 0;
+      hopTimer = 0;
+    } else {
+      if (hopTimer > 0 || airY > 0) {
+        hopVy -= 11.5 * dt;
+        airY += hopVy * dt;
+        if (airY <= 0 && hopVy < 0) {
+          airY = 0;
+          hopVy = 0;
+          hopTimer = 0;
+        }
       }
-    }
-    hopCooldown -= dt;
-    const movingNow = spNow > 0.35;
-    if (hopCooldown <= 0 && movingNow && mode !== 'chew' && airY <= 0.02) {
-      startHop(rand(2.8, 3.4));
-      hopCooldown = rand(2.4, 5.2);
+      hopCooldown -= dt;
+      const movingNow = spNow > 0.35;
+      if (hopCooldown <= 0 && movingNow && mode !== 'chew' && airY <= 0.02) {
+        startHop(rand(2.8, 3.4));
+        hopCooldown = rand(2.4, 5.2);
+      }
     }
 
     // Choose sprite frame from her own motion relative to the camera.
@@ -409,9 +434,9 @@ export function createRashida(scene, baseUrl) {
   function dispose() {
     scene.remove(mesh); scene.remove(shadow);
     geo.dispose(); mat.dispose(); shadowGeo.dispose(); shadowMat.dispose();
-    textures.forEach((t) => t.dispose());
-    backwalk.forEach((t) => t.dispose());
+    textures.forEach((t) => { if (t) t.dispose(); });
+    backwalk.forEach((t) => { if (t) t.dispose(); });
   }
 
-  return { mesh, shadow, reset, update, dispose };
+  return { mesh, shadow, reset, update, recall, dispose, get returning() { return returning; } };
 }

@@ -79,6 +79,14 @@ const SOFI_LAUGH_SRC = '/audio/sofi-laugh.mp3';
 const SOFI_HIT_SRC = '/audio/sofi-hit.mp3';
 const RASHIDA_GOAT_SRC = '/audio/rashida-goat.mp3';
 const BAKKAR_CALL_RASHIDA_SRC = '/audio/bakkar-calls-rashida.mp3';
+// Bakkar calls Rashida at most once per 100 m of progress, or sooner if she
+// somehow falls very far behind (latch re-arms when she is back at his side).
+// Calls stop in the last 80 m before the map goal.
+const BAKKAR_CALL_EVERY_M = 100;
+const BAKKAR_CALL_FAR_DIST = 17.5;
+const BAKKAR_CALL_REARM_DIST = 5.5;
+const BAKKAR_CALL_END_MARGIN = 80;
+const BAKKAR_CALL_SOUND_GAP = 1.4; // trimmed call clip + safety gap
 const CROC_SOUND_SRC = '/audio/crocodile-sound.mp3';
 const GIZA_MONSTER_SRC = '/audio/pharaoh-monster.mp3';
 const FALL_LOSE_SRC = '/audio/fall-lose.mp3';
@@ -144,12 +152,14 @@ function boot() {
   const atmosphere = createAtmosphere(scene, renderer, quality);
   const world = createWorld(scene, quality);
   world.group = world.group || scene; // skyway world adds directly to scene
+  const urlChapter = new URLSearchParams(window.location.search).get('chapter');
   const savedChapter = storageGet(STORAGE_CHAPTER, 'skyway');
+  const requestedChapter = urlChapter || savedChapter;
   let chapter =
-    savedChapter === 'nile' ? 'nile' :
-    savedChapter === 'muizz' ? 'muizz' :
-    (savedChapter === 'cairo' && Giza.isCairoUnlocked()) ? 'cairo' :
-    (savedChapter === 'aswan' && Aswan.isAswanUnlocked()) ? 'aswan' : 'skyway';
+    requestedChapter === 'nile' ? 'nile' :
+    requestedChapter === 'muizz' ? 'muizz' :
+    (requestedChapter === 'cairo' && (urlChapter === 'cairo' || Giza.isCairoUnlocked())) ? 'cairo' :
+    (requestedChapter === 'aswan' && (urlChapter === 'aswan' || Aswan.isAswanUnlocked())) ? 'aswan' : 'skyway';
   {
     const a = currentAmbience();
     audio.setAmbienceTrack(a.src, { volume: a.volume, loop: true });
@@ -450,11 +460,7 @@ let chapterSwitchToken = 0;
   const hero = createHero(selectedHero);
   scene.add(hero.group);
   const rashida = createRashida(scene, import.meta.env.BASE_URL + 'assets/');
-  // Preload the selected hero first, then the other in the background.
-  hero.preloadHero(selectedHero).catch(() => {});
-  setTimeout(() => {
-    Object.keys(heroDefs).forEach((id) => { if (id !== selectedHero) hero.preloadHero(id).catch(() => {}); });
-  }, 800);
+  // Menu perf: don't preload hero/map assets before the player chooses a map and starts.
 
   // ————————————————————————————— UI refs —————————————————————————————
   const ui = {
@@ -543,8 +549,9 @@ let chapterSwitchToken = 0;
   let midLaughPlayed = false;
   let sofiLaugh400Played = false;
   let rashidaBleatCooldown = 0;
-  let bakkarCallRashidaCooldown = 0;
-  let bakkarCallMilestones = { 200: false, 500: false, 700: false };
+  let bakkarCallLastM = 0;
+  let bakkarFarCallArmed = true;
+  let bakkarCallSoundCooldown = 0;
   let jumpBuffer = 0;
   let coyote = 0;
   let touchJumpHeld = false;
@@ -627,9 +634,12 @@ let chapterSwitchToken = 0;
     if (rashida.mesh.visible && state === 'title') {
       rashida.reset(player.pos.x, player.pos.y, player.pos.z, player.heading);
     }
-    hero.preloadHero(id).then(() => {
-      if (selectedHero === id) hero.play(hero.mode || 'idle', { force: true, restart: true });
-    }).catch(() => {});
+    // Keep menu light: don't preload hero assets while still on the menu/title.
+    if (state !== 'title') {
+      hero.preloadHero(id).then(() => {
+        if (selectedHero === id) hero.play(hero.mode || 'idle', { force: true, restart: true });
+      }).catch(() => {});
+    }
     applyMusicForContext();
     applyAmbienceForContext();
     if (opts.announce) {
@@ -746,33 +756,44 @@ let chapterSwitchToken = 0;
     return { d: parseInt(storageGet(k.d, '0'), 10) || 0, m: parseInt(storageGet(k.m, '0'), 10) || 0 };
   }
   function updateRashida(dt) {
+    bakkarCallSoundCooldown = Math.max(0, bakkarCallSoundCooldown - dt);
     if (!rashidaShouldShow()) {
       if (rashida.mesh.visible || rashida.shadow.visible) syncRashidaVisibility();
       return;
     }
     rashida.update(dt, player, camera, elapsed);
     rashidaBleatCooldown = Math.max(0, rashidaBleatCooldown - dt);
-    bakkarCallRashidaCooldown = Math.max(0, bakkarCallRashidaCooldown - dt);
     const dx = rashida.mesh.position.x - player.pos.x;
     const dz = rashida.mesh.position.z - player.pos.z;
     const dist = Math.hypot(dx, dz);
     const playerSpeed = Math.hypot(player.vel.x, player.vel.z);
-    // occasional bleat when Bakkar is far/racing ahead
-    if (rashidaBleatCooldown <= 0 && playerSpeed > 1.2 && dist > 3.2) {
+    const returning = rashida.returning;
+    // occasional bleat when Bakkar is far/racing ahead (never over the call)
+    if (!returning && rashidaBleatCooldown <= 0 && playerSpeed > 1.2 && dist > 3.2) {
       audio.playSfx(RASHIDA_GOAT_SRC, { volume: 0.28 });
       rashidaBleatCooldown = 7 + Math.random() * 6;
     }
 
-    // when Rashida is far and not visible on screen, Bakkar calls her (all maps)
-    if (bakkarCallRashidaCooldown <= 0 && dist > 8) {
-      const p = rashida.mesh.position.clone();
-      p.project(camera);
-      const onScreen = p.z > -1 && p.z < 1 && p.x >= -1.15 && p.x <= 1.15 && p.y >= -1.15 && p.y <= 1.15;
-      if (!onScreen) {
-        audio.playSfx(BAKKAR_CALL_RASHIDA_SRC, { volume: 0.2 });
-        bakkarCallRashidaCooldown = 14 + Math.random() * 10;
-      }
-    }
+    if (state !== 'playing') return;
+    if (dist <= BAKKAR_CALL_REARM_DIST) bakkarFarCallArmed = true;
+
+    // Never call Rashida in the last 80 m of the map, even if she is far.
+    const endGuard = Math.max(0, chapterLength() - BAKKAR_CALL_END_MARGIN);
+    if (maxDistance >= endGuard) return;
+    if (bakkarCallSoundCooldown > 0) return;
+
+    const sinceLastCall = maxDistance - bakkarCallLastM;
+    const hundredMetersDue = sinceLastCall >= BAKKAR_CALL_EVERY_M;
+    const veryFarDue = bakkarFarCallArmed && dist > BAKKAR_CALL_FAR_DIST;
+    if (!hundredMetersDue && !veryFarDue) return;
+
+    // Call her: short clear shout, then she runs back on the ground to Bakkar.
+    // Any call resets the 100 m progress counter so calls never repeat early.
+    audio.playSfx(BAKKAR_CALL_RASHIDA_SRC, { volume: 0.55 });
+    bakkarCallLastM = maxDistance;
+    bakkarFarCallArmed = false;
+    bakkarCallSoundCooldown = BAKKAR_CALL_SOUND_GAP;
+    rashida.recall(player);
   }
 
   function updateHearts() {
@@ -1004,8 +1025,9 @@ let chapterSwitchToken = 0;
     midLaughPlayed = false;
     sofiLaugh400Played = false;
     rashidaBleatCooldown = 0;
-    bakkarCallRashidaCooldown = 0;
-    bakkarCallMilestones = { 200: false, 500: false, 650: false };
+    bakkarCallLastM = 0;
+    bakkarFarCallArmed = true;
+    bakkarCallSoundCooldown = 0;
     touchJumpHeld = false;
     joystick.x = joystick.y = 0;
     joystick.pointerId = null;
@@ -1047,6 +1069,14 @@ let chapterSwitchToken = 0;
       aswanMoteGroup = null;
       aswanMoteMeshes = [];
     }
+  }
+
+  function disposeNileLevel() {
+    nileLoadToken++;
+    if (nileLevel && typeof nileLevel.dispose === 'function') {
+      try { nileLevel.dispose(); } catch (e) { console.warn('Nile dispose failed', e); }
+    }
+    nileLevel = null;
   }
 
   function disposeGizaLevel() {
@@ -1338,7 +1368,7 @@ let chapterSwitchToken = 0;
     }
   }
 
-  async function setChapter(next, { persist = true } = {}) {
+  async function setChapter(next, { persist = true, syncUi = true } = {}) {
     if (next === 'aswan' && !Aswan.isAswanUnlocked()) {
       showToast('Complete Skyway to unlock Aswan.', 'warn', 2200);
       syncChapterUi();
@@ -1356,21 +1386,22 @@ let chapterSwitchToken = 0;
     if (persist) storageSet(STORAGE_CHAPTER, chapter);
     syncChapterUi();
     applyChapterVisuals();
-    if (chapter === 'muizz' && previewTitle) {
-      // Preview the selected chapter on the main menu with the light static backdrop.
-      // The heavy GLB loads on startRun().
-      if (muizzLevel || muizzLoadToken) disposeMuizzLevel();
+    if (previewTitle) {
+      // Menu perf: don't load heavy GLB/maps while the player is only browsing the menu.
+      // The selected map loads lazily when the run actually starts.
+      if (chapter !== 'muizz') { muizzLoadToken++; /* keep muizz disposed above */ }
+      if (chapter !== 'aswan' && (aswanLevel || aswanLoadToken)) disposeAswanLevel();
+      if (chapter !== 'cairo' && (gizaLevel || gizaLoadToken)) disposeGizaLevel();
+      if (chapter !== 'nile' && (nileLevel || nileLoadToken)) disposeNileLevel();
       applyChapterVisuals();
-      resetRunState();
+      // Keep preview switch light: no full world reset/audio work on menu selection.
       cam.yaw = 0.18;
       cam.targetYaw = 0.18;
       cam.pitch = 0.2;
       cam.targetPitch = 0.2;
       cam.dist = 8.5;
       cam.focus.set(player.pos.x, player.pos.y + 1.25, player.pos.z);
-      syncChapterUi();
-      applyMusicForContext();
-      applyAmbienceForContext();
+      if (syncUi) syncChapterUi();
       return true;
     }
     if (chapter === 'aswan') {
@@ -1411,6 +1442,8 @@ let chapterSwitchToken = 0;
     runStarting = true;
     try {
       audio.ensure();
+      // Preload only the selected hero when the run actually starts (keeps menu light).
+      hero.preloadHero(selectedHero).catch(() => {});
       if (chapter === 'aswan' && !aswanLevel) {
         const ok = await loadAswanChapter();
         if (!ok) return;
@@ -1484,8 +1517,11 @@ let chapterSwitchToken = 0;
     audio.stopMusic();
     audio.stopAmbienceTrack();
     audio.stopRunLoop();
-    // Free Al-Muizz's geometry/textures before showing the static title backdrop.
+    // Free loaded map assets before showing the menu (keeps menu fast/light).
     if (muizzLevel || muizzLoadToken) disposeMuizzLevel();
+    if (aswanLevel || aswanLoadToken) disposeAswanLevel();
+    if (gizaLevel || gizaLoadToken) disposeGizaLevel();
+    if (nileLevel || nileLoadToken) disposeNileLevel();
     winRevealTimer = 0;
     setScreen(ui.pauseScreen, false);
     setScreen(ui.winScreen, false);
@@ -1871,22 +1907,39 @@ let chapterSwitchToken = 0;
   ui.chapterCards.forEach((card) => {
     card.addEventListener('click', async (e) => {
       e.currentTarget.blur();
-      audio.click();
       const next = card.dataset.chapter;
       if (!next || ui._chapterSwitching) return;
       if (next === 'aswan' && !Aswan.isAswanUnlocked()) {
+        audio.click();
         showToast('Complete Skyway first to unlock Aswan.', 'warn', 2200);
         syncChapterUi();
         return;
       }
       if (next === 'cairo' && !Giza.isCairoUnlocked()) {
+        audio.click();
         showToast('Complete Aswan first to unlock Giza.', 'warn', 2200);
         syncChapterUi();
         return;
       }
+      // Instant UI feedback (no heavy work before paint).
+      ui.chapterCards.forEach((c) => {
+        const on = c.dataset.chapter === next;
+        c.classList.toggle('selected', on);
+        c.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
       ui._chapterSwitching = true;
-      try { await setChapter(next, { persist: true }); }
-      finally { ui._chapterSwitching = false; }
+      const t0 = performance.now();
+      try {
+        // Let the selection paint first, then do the light chapter switch.
+        await new Promise((r) => requestAnimationFrame(() => r()));
+        audio.click();
+        await setChapter(next, { persist: true, syncUi: false });
+      } finally {
+        ui._chapterSwitching = false;
+        const ms = Math.round(performance.now() - t0);
+        window.__MENU_PERF__ = { ...(window.__MENU_PERF__ || {}), chapterSelectMs: ms, chapter: next };
+        console.info('[perf] chapter select:', next, ms + 'ms');
+      }
     });
   });
 
@@ -2336,14 +2389,16 @@ let chapterSwitchToken = 0;
       if (chapter === 'muizz' && muizzLevel) {
         // Free movement across the whole walkable street and side lanes.
         const feetY = player.pos.y;
+        const fromX = player.pos.x;
+        const fromZ = player.pos.z;
         let tx = nx;
         let tz = nz;
-        if (muizzLevel.collide(tx, tz, 0.34, feetY)) {
-          const canX = !muizzLevel.collide(nx, player.pos.z, 0.34, feetY);
-          const canZ = !muizzLevel.collide(player.pos.x, nz, 0.34, feetY);
-          if (canX) { tx = nx; tz = player.pos.z; player.vel.z *= 0.25; }
-          else if (canZ) { tx = player.pos.x; tz = nz; player.vel.x *= 0.25; }
-          else { tx = player.pos.x; tz = player.pos.z; player.vel.x *= 0.2; player.vel.z *= 0.2; }
+        if (muizzLevel.collide(tx, tz, 0.34, feetY, fromX, fromZ)) {
+          const canX = !muizzLevel.collide(nx, fromZ, 0.34, feetY, fromX, fromZ);
+          const canZ = !muizzLevel.collide(fromX, nz, 0.34, feetY, fromX, fromZ);
+          if (canX) { tx = nx; tz = fromZ; player.vel.z *= 0.25; }
+          else if (canZ) { tx = fromX; tz = nz; player.vel.x *= 0.25; }
+          else { tx = fromX; tz = fromZ; player.vel.x *= 0.2; player.vel.z *= 0.2; }
         }
         const support = muizzLevel.groundAt(tx, tz);
         if (support < feetY - 0.28) {
@@ -2398,10 +2453,12 @@ let chapterSwitchToken = 0;
       let airZ = player.pos.z + player.vel.z * dt;
       if (chapter === 'muizz' && muizzLevel) {
         const feetY = player.pos.y;
-        if (muizzLevel.collide(airX, airZ, 0.34, feetY)) {
-          if (!muizzLevel.collide(airX, player.pos.z, 0.34, feetY)) { airZ = player.pos.z; player.vel.z *= 0.3; }
-          else if (!muizzLevel.collide(player.pos.x, airZ, 0.34, feetY)) { airX = player.pos.x; player.vel.x *= 0.3; }
-          else { airX = player.pos.x; airZ = player.pos.z; player.vel.x *= 0.2; player.vel.z *= 0.2; }
+        const fromX = player.pos.x;
+        const fromZ = player.pos.z;
+        if (muizzLevel.collide(airX, airZ, 0.34, feetY, fromX, fromZ)) {
+          if (!muizzLevel.collide(airX, fromZ, 0.34, feetY, fromX, fromZ)) { airZ = fromZ; player.vel.z *= 0.3; }
+          else if (!muizzLevel.collide(fromX, airZ, 0.34, feetY, fromX, fromZ)) { airX = fromX; player.vel.x *= 0.3; }
+          else { airX = fromX; airZ = fromZ; player.vel.x *= 0.2; player.vel.z *= 0.2; }
         }
       }
       player.pos.x = airX;
@@ -2830,15 +2887,6 @@ let chapterSwitchToken = 0;
       audio.playSfx(SOFI_LAUGH_SRC, { volume: 0.72 });
     }
 
-    if (selectedHero === 'bakkar' && chapter !== 'nile') {
-      for (const m of [200, 500, 650]) {
-        if (!bakkarCallMilestones[m] && maxDistance >= m) {
-          bakkarCallMilestones[m] = true;
-          audio.playSfx(BAKKAR_CALL_RASHIDA_SRC, { volume: 0.22 });
-        }
-      }
-    }
-
     if (!hasShownOpeningToast && runTime > 0.75) {
       hasShownOpeningToast = true;
       showToast(
@@ -3259,6 +3307,7 @@ let chapterSwitchToken = 0;
   if (new URLSearchParams(window.location.search).has('debug')) {
     window.__WORLD__ = world;
     window.__SCENE__ = scene;
+    window.__THREE__ = THREE;
     window.__RENDERER__ = renderer;
     window.__CAMERA__ = camera;
     window.__RC__.warpToIsland = (index) => {
@@ -3324,11 +3373,21 @@ let chapterSwitchToken = 0;
       return [...pressed];
     };
     window.__RC__.debugSetChapter = (next) => setChapter(next, { persist: false });
+    window.__RC__.debugMuizzCollide = (x, z, r = 0.34, feetY = 0, fromX = null, fromZ = null) => {
+      if (muizzLevel) return muizzLevel.collide(x, z, r, feetY, fromX, fromZ);
+      return true;
+    };
   }
 
   // Place the hero on the stage before the first frame.
   resetPlayerToStart();
   cam.focus.set(player.pos.x, player.pos.y + 1.25, player.pos.z);
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      window.__MENU_PERF__ = { ...(window.__MENU_PERF__ || {}), menuReadyMs: Math.round(performance.now()) };
+      console.info('[perf] menu ready:', window.__MENU_PERF__.menuReadyMs + 'ms');
+    });
+  });
   updateHud(true);
   try {
     renderer.compile(scene, camera);

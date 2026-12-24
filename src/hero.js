@@ -6,6 +6,7 @@ const HEROES = {
   girl: { name: 'Sofi', label: 'Sky Runner', tagline: 'Koala on board. Eyes on the horizon.', color: '#ffb38f' },
   bobo: { name: 'Bobo', label: 'Cloud Cruiser', tagline: 'Donut in hand. Zero fear.', color: '#ffd38f' },
   bakkar: { name: 'Bakkar', label: 'Desert Dash', tagline: 'Green cap. Big heart. Wild jumps.', color: '#8fd17a' },
+  mazin: { name: 'Mazin', label: 'Street Runner', tagline: 'Fast feet. No goat needed.', color: '#7ec8ff' },
 };
 
 const STATES = ['run', 'jump', 'collision', 'win', 'loss'];
@@ -118,7 +119,7 @@ export function createHero(initialId = 'girl') {
   const pending = new Map(); // key -> Promise
 
   // Magnific textured 3D hero (Run/Idle/Jump/Hit) for running maps (never Nile).
-  const MAGNIFIC_HEROES = new Set(['bakkar', 'girl', 'bobo']);
+  const MAGNIFIC_HEROES = new Set(['bakkar', 'girl', 'bobo', 'mazin']);
   async function ensureHero3D(id = heroId) {
     if (!MAGNIFIC_HEROES.has(id)) return;
     if (hero3d && hero3dId === id) return;
@@ -408,28 +409,52 @@ export function createHero(initialId = 'girl') {
 
       const modeChanged = mode !== last3dMode;
       last3dMode = mode;
+      const hasClip = (a) => !!(a && a.getClip && a.getClip());
 
       if (mode === 'run') {
-        if (!playLoop(run, Math.max(0.35, Math.min(1.6, (state.speed || 0) / 7.8)))) {
+        const played = playLoop(run, Math.max(0.35, Math.min(1.6, (state.speed || 0) / 7.8)));
+        if (!played) {
           hero3d.mixer.stopAllAction();
+          // Procedural fallback for static GLB models (no run clip): bob + lean.
+          const sp = Math.max(0.35, Math.min(1.6, (state.speed || 0) / 7.8));
+          gb.position.y += Math.abs(Math.sin(animTime * 10 * sp)) * 0.06;
+          gb.rotation.x = 0.08;
+          gb.rotation.z = Math.sin(animTime * 10 * sp) * 0.04;
         }
         hero3d.mixer.update(dt);
       } else if (mode === 'idle') {
-        if (!playLoop(idle, 1)) {
+        const played = playLoop(idle, 1);
+        if (!played) {
           hero3d.mixer.stopAllAction();
+          gb.position.y += Math.sin(animTime * 2.2) * 0.015;
+          gb.rotation.x = 0;
+          gb.rotation.z = Math.sin(animTime * 1.4) * 0.01;
         }
         hero3d.mixer.update(dt);
       } else if (mode === 'jump') {
         // Play Jump once; physics handles the actual lift/landing and main.js
         // switches back to run/idle on landing.
-        if (!playOnce(jump, 1, modeChanged)) playLoop(run, 0.8);
+        const played = playOnce(jump, 1, modeChanged) || playLoop(run, 0.8);
+        if (!hasClip(jump)) {
+          // Procedural jump pose for static models.
+          gb.rotation.x = -0.18;
+          gb.rotation.z = Math.sin(animTime * 6) * 0.03;
+        }
         hero3d.mixer.update(dt);
       } else if (mode === 'collision') {
-        if (!playOnce(hit, 1, modeChanged)) {
+        const played = playOnce(hit, 1, modeChanged);
+        if (!played) {
           hero3d.mixer.stopAllAction();
           hero3d.mixer.update(0);
           const b = hero3d.bones, d = hero3d.defaults;
-          for (const name in d) { const bone = b[name]; if (bone) bone.rotation.set(d[name].x, d[name].y, d[name].z); }
+          let hasBones = false;
+          for (const name in d) { const bone = b[name]; if (bone) { hasBones = true; bone.rotation.set(d[name].x, d[name].y, d[name].z); } }
+          if (!hasBones) {
+            // Procedural hit flinch for static models.
+            gb.rotation.x = 0.28;
+            gb.rotation.z = Math.sin(animTime * 18) * 0.12;
+            gb.position.y += Math.sin(animTime * 22) * 0.03;
+          }
         } else {
           hero3d.mixer.update(dt);
         }

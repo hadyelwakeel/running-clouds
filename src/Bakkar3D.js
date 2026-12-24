@@ -190,6 +190,7 @@ const MAGNIFIC_CONFIG = {
   // Bobo: use the arms-open jump GLB as the base model/Jump, and pull
   // Run/Idle/Hit from the main Bobo GLB; Row (Nile) comes from Bobo_Row.glb.
   bobo:   { file: 'Bobo_Jump_Arms_Open.glb',          scale: 2.05 / 1.7, extraAnimFile: 'Bobo_Run_Idle_Jump_Hit.glb', rowFile: 'Bobo_Row.glb' },
+  mazin:  { file: 'Mazin_Run_Idle_Jump_Hit.glb',      scale: 2.05 / 1.7 },
 };
 
 export async function loadMagnificHero(heroId, baseUrl = '/assets/') {
