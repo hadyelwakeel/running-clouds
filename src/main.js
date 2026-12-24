@@ -51,11 +51,13 @@ const MAP_MUSIC_VOLUME = 0.28;
 const BAKKAR_ASWAN_MUSIC_SRC = '/audio/bakkar-aswan.mp3';
 const BAKKAR_ASWAN_MUSIC_VOLUME = 0.16; // lower so SFX remain audible
 // Al-Muizz Street: busy market recording layered over a quieter muezzin street
-// bed, both looping together at low volume; Muizz only.
+// bed with a soft oud bed underneath, all looping together at low volume;
+// Muizz only. Levels step down so the layers blend without clashing.
 const MUIZZ_MIX_VOLUME = MAP_MUSIC_VOLUME;
 const MUIZZ_MUSIC_MIX = [
   { src: '/audio/muizz-market-walk.mp3', volume: 0.86 }, // primary, clearer
   { src: '/audio/muizz-street-muezzin.mp3', volume: 0.42 }, // quieter underneath
+  { src: '/audio/muizz-arabic-oud.mp3', volume: 0.24 }, // softest oud bed
 ];
 const MAP_AMBIENCE_SRC = '/audio/map1-birds.mp3';
 const MAP_AMBIENCE_VOLUME = 0.18;
@@ -219,7 +221,7 @@ let chapterSwitchToken = 0;
     if (chapter === 'muizz') {
       audio.setMusicMix(MUIZZ_MUSIC_MIX, {
         volume: slider == null ? MUIZZ_MIX_VOLUME : slider,
-        pattern: [[1, 1]], // fixed blend: market walk stays above muezzin bed
+        pattern: [[1, 1, 1]], // fixed blend: market walk > muezzin > oud bed
         rotateMs: 0,
       });
       if (state === 'playing' && !audio.isMuted()) audio.playMusic();
