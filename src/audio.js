@@ -36,6 +36,10 @@ export function createAudio() {
   const MIX_FADE_RATE = 0.14; // per 120ms tick => ~1.5s smooth crossfade
   const MIX_STEP_MS = 13000;
   const MIX_TICK_MS = 120;
+  // Per-context weight pattern. Defaults to Giza's rotating emphasis; maps that
+  // want a fixed blend pass their own pattern with rotateMs: 0.
+  let mixPattern = MIX_EMPHASIS;
+  let mixRotateMs = MIX_STEP_MS;
 
   // Looping run SFX (footsteps).
   let runLoop = null;
@@ -287,7 +291,7 @@ export function createAudio() {
 
   // ————————————————————————— Multi-track music mix —————————————————————————
   function applyMixTargets() {
-    const weights = MIX_EMPHASIS[mixStep % MIX_EMPHASIS.length];
+    const weights = mixPattern[mixStep % mixPattern.length] || [];
     mixLayers.forEach((layer, i) => {
       layer.target = Math.max(0, Math.min(1, layer.base * weights[i % weights.length] * mixVolumeScale));
       layer.el.muted = muted;
@@ -297,6 +301,15 @@ export function createAudio() {
   function clearMixTimer() {
     if (mixTickTimer !== null) { clearInterval(mixTickTimer); mixTickTimer = null; }
     if (mixRotateTimer !== null) { clearInterval(mixRotateTimer); mixRotateTimer = null; }
+  }
+
+  function startMixRotateTimer() {
+    if (mixRotateTimer !== null) { clearInterval(mixRotateTimer); mixRotateTimer = null; }
+    if (mixRotateMs <= 0 || mixPattern.length <= 1) return;
+    mixRotateTimer = setInterval(() => {
+      mixStep = (mixStep + 1) % mixPattern.length;
+      applyMixTargets();
+    }, mixRotateMs);
   }
 
   function mixTick() {
@@ -319,10 +332,7 @@ export function createAudio() {
     }
     clearMixTimer();
     mixTickTimer = setInterval(mixTick, MIX_TICK_MS);
-    mixRotateTimer = setInterval(() => {
-      mixStep = (mixStep + 1) % MIX_EMPHASIS.length;
-      applyMixTargets();
-    }, MIX_STEP_MS);
+    startMixRotateTimer();
   }
 
   function pauseMix() {
@@ -344,6 +354,9 @@ export function createAudio() {
   function clearMusicMix() {
     stopMix();
     mixLayers = [];
+    mixPattern = MIX_EMPHASIS;
+    mixRotateMs = MIX_STEP_MS;
+    mixStep = 0;
   }
 
   function setMusicMix(tracks, opts = {}) {
@@ -352,6 +365,8 @@ export function createAudio() {
       return;
     }
     mixVolumeScale = typeof opts.volume === 'number' ? Math.max(0, Math.min(1, opts.volume)) : 1;
+    mixPattern = Array.isArray(opts.pattern) && opts.pattern.length ? opts.pattern : MIX_EMPHASIS;
+    mixRotateMs = typeof opts.rotateMs === 'number' ? opts.rotateMs : MIX_STEP_MS;
     const old = mixLayers;
     const next = [];
     for (let i = 0; i < tracks.length; i++) {
@@ -507,10 +522,7 @@ export function createAudio() {
       }
       if (!paused && mixWanted && mixTickTimer === null) {
         mixTickTimer = setInterval(mixTick, MIX_TICK_MS);
-        mixRotateTimer = setInterval(() => {
-          mixStep = (mixStep + 1) % MIX_EMPHASIS.length;
-          applyMixTargets();
-        }, MIX_STEP_MS);
+        startMixRotateTimer();
       }
     }
     if (ctx && ambienceGain) {
