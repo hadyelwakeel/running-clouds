@@ -104,9 +104,18 @@ function boot() {
 
   // ————————————————————————————— Renderer —————————————————————————————
   const app = $('app');
+  const titleBackdrop = $('titleBackdrop');
+  let titleBackdropImageSet = false;
+  const SCENE_SKY = {
+    skyway: { background: new THREE.Color(0x9ac6ff), fog: new THREE.FogExp2(0xbfd9ff, 0.0062) },
+    aswan: { background: new THREE.Color(0xffebbf), fog: new THREE.FogExp2(0xffe6bb, 0.010) },
+    cairo: { background: new THREE.Color(0x9fd2ff), fog: new THREE.FogExp2(0xf3d7a8, 0.0068) },
+    nile: { background: new THREE.Color(0x8fc4e8), fog: new THREE.FogExp2(0xc9dec9, 0.0068) },
+    muizz: { background: new THREE.Color(0xe9c29b), fog: new THREE.FogExp2(0xe6c4a4, 0.0022) },
+  };
   const renderer = new THREE.WebGLRenderer({
     antialias: quality === 'high',
-    alpha: false,
+    alpha: true,
     stencil: false,
     depth: true,
     powerPreference: 'high-performance',
@@ -116,6 +125,8 @@ function boot() {
   renderer.toneMappingExposure = 0.7;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   renderer.domElement.setAttribute('aria-hidden', 'true');
   app.appendChild(renderer.domElement);
 
@@ -539,12 +550,13 @@ let chapterSwitchToken = 0;
   const checkpoint = { islandIndex: 0, x: 0, y: 0, z: START_Z };
   const startIsland = world.islands[0];
 
+  const bootTitleMuizz = state === 'title' && chapter === 'muizz';
   const cam = {
-    yaw: 0.36,
-    targetYaw: 0.36,
-    pitch: 0.22,
-    targetPitch: 0.22,
-    dist: 8.4,
+    yaw: bootTitleMuizz ? 0.18 : 0.36,
+    targetYaw: bootTitleMuizz ? 0.18 : 0.36,
+    pitch: bootTitleMuizz ? 0.2 : 0.22,
+    targetPitch: bootTitleMuizz ? 0.2 : 0.22,
+    dist: bootTitleMuizz ? 8.5 : 8.4,
     focus: new THREE.Vector3(0, 1.25, START_Z),
     lastLookTime: -99,
   };
@@ -559,7 +571,7 @@ let chapterSwitchToken = 0;
   syncChapterUi();
   applyChapterVisuals();
   if (chapter === 'aswan') { void loadAswanChapter().then((ok) => { if (ok) { resetRunState(); syncChapterUi(); } }); }
-  if (chapter === 'muizz') { void loadMuizzChapter().then((ok) => { if (ok) { resetRunState(); syncChapterUi(); } }); }
+  // Al-Muizz Street is loaded lazily when a run starts so the main menu stays light.
   ui.soundBtn.setAttribute('aria-label', audio.isMuted() ? 'Unmute sound' : 'Mute sound');
 
   function syncHeroCards() {
@@ -623,8 +635,14 @@ let chapterSwitchToken = 0;
   const baseDprCap = quality === 'low' ? 1.3 : 2.0;
   const minDprScale = quality === 'low' ? 0.72 : 0.6;
 
+  const titleDprCap = quality === 'low' ? 0.85 : 1.0;
+
   function effectiveDpr() {
     const native = Math.min(window.devicePixelRatio || 1, baseDprCap);
+    if (state === 'title') {
+      // The menu only draws sprites over a static backdrop, so cap its pixel cost.
+      return Math.max(0.7, Math.min(native, titleDprCap));
+    }
     return Math.max(0.8, native * dprScale);
   }
 
@@ -652,11 +670,23 @@ let chapterSwitchToken = 0;
   }
 
   function setBodyState(next) {
+    const prev = state;
     state = next;
     document.body.classList.remove('is-title', 'is-playing', 'is-paused', 'is-won');
     document.body.classList.add(`is-${next}`);
     ui.pauseBtn.classList.toggle('hidden', next === 'title' || next === 'won');
     ui.homeBtn.classList.toggle('hidden', next === 'title');
+    if (prev === 'title' || next === 'title') {
+      resize();
+    }
+    if (next === 'title') {
+      // The title scene is nearly static: bake the shadow map once and freeze it.
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = true;
+    } else if (prev === 'title') {
+      renderer.shadowMap.autoUpdate = true;
+      renderer.shadowMap.needsUpdate = true;
+    }
   }
 
   function showToast(text, tone = '', duration = 2400) {
@@ -1014,11 +1044,12 @@ let chapterSwitchToken = 0;
   }
 
   function applyChapterVisuals() {
+    const titleMuizz = state === 'title' && chapter === 'muizz' && !muizzLevel;
     const isAswan = chapter === 'aswan' && !!aswanLevel;
     const isGiza = chapter === 'cairo' && !!gizaLevel;
     const isNile = chapter === 'nile' && !!nileLevel;
     const isMuizz = chapter === 'muizz' && !!muizzLevel;
-    if (world.root) world.root.visible = !(isAswan || isGiza || isNile || isMuizz);
+    if (world.root) world.root.visible = !(isAswan || isGiza || isNile || isMuizz || titleMuizz);
     if (aswanLevel && aswanLevel.root) aswanLevel.root.visible = isAswan;
     if (gizaLevel && gizaLevel.root) gizaLevel.root.visible = isGiza;
     if (nileLevel && nileLevel.root) nileLevel.root.visible = isNile;
@@ -1026,13 +1057,32 @@ let chapterSwitchToken = 0;
     if (aswanMoteGroup) aswanMoteGroup.visible = isAswan;
     if (gizaMoteGroup) gizaMoteGroup.visible = isGiza;
     if (muizzMoteGroup) muizzMoteGroup.visible = isMuizz;
+    if (titleMuizz) {
+      // Show a static Al-Muizz backdrop under the transparent canvas instead of
+      // rendering the 2.4M-triangle street; the hero and Rashida stay live 3D sprites.
+      if (titleBackdrop && !titleBackdropImageSet) {
+        titleBackdrop.style.backgroundImage = `url("${import.meta.env.BASE_URL}assets/muizz-title.webp")`;
+        titleBackdropImageSet = true;
+      }
+      document.body.classList.add('has-title-backdrop');
+      atmosphere.setBackdrop(true);
+      scene.background = null;
+      scene.fog = null;
+    } else {
+      document.body.classList.remove('has-title-backdrop');
+      atmosphere.setBackdrop(false);
+      const sky = isAswan ? SCENE_SKY.aswan
+        : isGiza ? SCENE_SKY.cairo
+        : isNile ? SCENE_SKY.nile
+        : isMuizz ? SCENE_SKY.muizz
+        : SCENE_SKY.skyway;
+      scene.background = sky.background;
+      scene.fog = sky.fog;
+    }
     syncRashidaVisibility();
     hero.group.scale.setScalar(1);
     hero.setNileMode(isNile);
-    if (!isAswan && !isGiza && !isNile && !isMuizz) {
-      scene.background = new THREE.Color(0x9ac6ff);
-      scene.fog = new THREE.FogExp2(0xbfd9ff, 0.0062);
-    }
+    if (state === 'title') renderer.shadowMap.needsUpdate = true;
   }
 
   // Upload the level's textures and build its shader programs while the loading
@@ -1182,8 +1232,17 @@ let chapterSwitchToken = 0;
     try {
       showToast('Loading Al-Muizz Street...', 'gold', 1200);
       const level = await Muizz.createMuizz(scene, import.meta.env.BASE_URL + 'assets/Muizz_Street_Optimized.glb');
-      if (token !== muizzLoadToken) { try { level.dispose(); } catch {} return false; }
-      if (chapter !== 'muizz') { try { level.dispose(); } catch {} return false; }
+      if (token !== muizzLoadToken) {
+        try { level.dispose(); } catch {}
+        // A stale load may have overwritten the current chapter's sky/fog.
+        applyChapterVisuals();
+        return false;
+      }
+      if (chapter !== 'muizz') {
+        try { level.dispose(); } catch {}
+        applyChapterVisuals();
+        return false;
+      }
       muizzLevel = level;
       makeMuizzMoteVisuals();
       resetMuizzRunState();
@@ -1269,11 +1328,30 @@ let chapterSwitchToken = 0;
       syncChapterUi();
       return false;
     }
+    const previewTitle = state === 'title';
     const token = ++chapterSwitchToken;
     if (next !== 'muizz' && (muizzLevel || muizzLoadToken)) disposeMuizzLevel();
     chapter = next;
     if (persist) storageSet(STORAGE_CHAPTER, chapter);
     syncChapterUi();
+    applyChapterVisuals();
+    if (chapter === 'muizz' && previewTitle) {
+      // Preview the selected chapter on the main menu with the light static backdrop.
+      // The heavy GLB loads on startRun().
+      if (muizzLevel || muizzLoadToken) disposeMuizzLevel();
+      applyChapterVisuals();
+      resetRunState();
+      cam.yaw = 0.18;
+      cam.targetYaw = 0.18;
+      cam.pitch = 0.2;
+      cam.targetPitch = 0.2;
+      cam.dist = 8.5;
+      cam.focus.set(player.pos.x, player.pos.y + 1.25, player.pos.z);
+      syncChapterUi();
+      applyMusicForContext();
+      applyAmbienceForContext();
+      return true;
+    }
     if (chapter === 'aswan') {
       const ok = await loadAswanChapter();
       if (token !== chapterSwitchToken) return false;
@@ -1305,42 +1383,51 @@ let chapterSwitchToken = 0;
     return true;
   }
 
+  let runStarting = false;
+
   async function startRun() {
-    audio.ensure();
-    if (chapter === 'aswan' && !aswanLevel) {
-      const ok = await loadAswanChapter();
-      if (!ok) return;
+    if (runStarting) return;
+    runStarting = true;
+    try {
+      audio.ensure();
+      if (chapter === 'aswan' && !aswanLevel) {
+        const ok = await loadAswanChapter();
+        if (!ok) return;
+      }
+      if (chapter === 'cairo' && !gizaLevel) {
+        const ok = await loadGizaChapter();
+        if (!ok) return;
+      }
+      if (chapter === 'nile' && !nileLevel) {
+        const ok = await loadNileChapter();
+        if (!ok) return;
+      }
+      if (chapter === 'muizz' && !muizzLevel) {
+        const ok = await loadMuizzChapter();
+        if (!ok) return;
+      }
+      setScreen(ui.settingsScreen, false);
+      audio.setPaused(false);
+      clearTransientUi();
+      resetRunState();
+      winRevealTimer = 0;
+      setScreen(ui.startScreen, false);
+      setScreen(ui.pauseScreen, false);
+      setScreen(ui.winScreen, false);
+      setBodyState('playing');
+      applyChapterVisuals();
+      audio.startRun();
+      window.clearTimeout(tutorialTimer);
+      tutorialTimer = window.setTimeout(
+        () => {
+          if (state === 'playing') ui.tutorial.classList.add('dim');
+        },
+        touchDevice || document.body.classList.contains('is-touch') ? 8000 : 9500,
+      );
+      window.clearTimeout(toastTimer);
+    } finally {
+      runStarting = false;
     }
-    if (chapter === 'cairo' && !gizaLevel) {
-      const ok = await loadGizaChapter();
-      if (!ok) return;
-    }
-    if (chapter === 'nile' && !nileLevel) {
-      const ok = await loadNileChapter();
-      if (!ok) return;
-    }
-    if (chapter === 'muizz' && !muizzLevel) {
-      const ok = await loadMuizzChapter();
-      if (!ok) return;
-    }
-    setScreen(ui.settingsScreen, false);
-    audio.setPaused(false);
-    clearTransientUi();
-    resetRunState();
-    winRevealTimer = 0;
-    setScreen(ui.startScreen, false);
-    setScreen(ui.pauseScreen, false);
-    setScreen(ui.winScreen, false);
-    setBodyState('playing');
-    audio.startRun();
-    window.clearTimeout(tutorialTimer);
-    tutorialTimer = window.setTimeout(
-      () => {
-        if (state === 'playing') ui.tutorial.classList.add('dim');
-      },
-      touchDevice || document.body.classList.contains('is-touch') ? 8000 : 9500,
-    );
-    window.clearTimeout(toastTimer);
   }
 
   function pauseRun() {
@@ -1376,18 +1463,30 @@ let chapterSwitchToken = 0;
     audio.stopMusic();
     audio.stopAmbienceTrack();
     audio.stopRunLoop();
-    resetRunState();
+    // Free Al-Muizz's geometry/textures before showing the static title backdrop.
+    if (muizzLevel || muizzLoadToken) disposeMuizzLevel();
     winRevealTimer = 0;
     setScreen(ui.pauseScreen, false);
     setScreen(ui.winScreen, false);
     setScreen(ui.startScreen, true);
     setBodyState('title');
+    resetRunState();
+    applyChapterVisuals();
     ui.tutorial.classList.remove('dim');
     syncChapterUi();
-    cam.yaw = 0.36;
-    cam.targetYaw = 0.36;
-    cam.pitch = 0.21;
-    cam.targetPitch = 0.21;
+    if (chapter === 'muizz') {
+      // Match the frozen pose used to capture the Al-Muizz title backdrop.
+      cam.yaw = 0.18;
+      cam.targetYaw = 0.18;
+      cam.pitch = 0.2;
+      cam.targetPitch = 0.2;
+      cam.dist = 8.5;
+    } else {
+      cam.yaw = 0.36;
+      cam.targetYaw = 0.36;
+      cam.pitch = 0.21;
+      cam.targetPitch = 0.21;
+    }
     cam.focus.set(player.pos.x, player.pos.y + 1.25, player.pos.z);
   }
 
@@ -2779,8 +2878,9 @@ let chapterSwitchToken = 0;
 
     if (titleMode) {
       if (chapter === 'muizz') {
-        cam.targetYaw = 0.18 + Math.sin(elapsed * 0.13) * 0.08;
-        cam.targetPitch = 0.2 + Math.sin(elapsed * 0.1) * 0.022;
+        // Keep the hero locked to the static backdrop's camera pose (no sway).
+        cam.targetYaw = 0.18;
+        cam.targetPitch = 0.2;
       } else {
         cam.targetYaw = 0.36 + Math.sin(elapsed * 0.13) * 0.24;
         cam.targetPitch = 0.21 + Math.sin(elapsed * 0.1) * 0.028;
@@ -3035,9 +3135,14 @@ let chapterSwitchToken = 0;
   }
 
   let lastTime = performance.now();
+  let lastTitleDraw = -Infinity;
 
   function frame(now) {
     requestAnimationFrame(frame);
+    // The menu is mostly a static backdrop + sprite hero, so ~30 fps is plenty
+    // and halves GPU/compositor work on high-refresh screens.
+    if (state === 'title' && now - lastTitleDraw < 30) return;
+    lastTitleDraw = now;
     const rawDt = Math.min(0.1, Math.max(0.0001, (now - lastTime) / 1000));
     lastTime = now;
     const dt = Math.min(rawDt, 0.05);
@@ -3094,6 +3199,9 @@ let chapterSwitchToken = 0;
         fps: Number(lastFps.toFixed(1)),
         dpr: Number(effectiveDpr().toFixed(2)),
         dprScale,
+        titleBackdrop: document.body.classList.contains('has-title-backdrop'),
+        titleBackdropImage: titleBackdrop ? (titleBackdrop.style.backgroundImage || '') : '',
+        shadowAutoUpdate: renderer.shadowMap.autoUpdate,
         quality,
         touchDevice,
         fov: camera.fov,

@@ -238,6 +238,13 @@ export function createAtmosphere(scene, renderer, quality) {
 
   const _tmp = new THREE.Vector3();
 
+  function setBackdrop(active) {
+    sky.visible = !active;
+    sunHalo.visible = !active;
+    cloudSea.visible = !active;
+    for (const sprite of cloudBanks) sprite.visible = !active;
+  }
+
   function update(dt, elapsed, camera, focusPos) {
     u.time.value = elapsed;
     cloudSeaMat.uniforms.uTime.value = elapsed;
@@ -267,7 +274,7 @@ export function createAtmosphere(scene, renderer, quality) {
     }
   }
 
-  return { sky, sun, sunDir, hemi, fill, update, glowTex };
+  return { sky, sun, sunDir, hemi, fill, update, setBackdrop, glowTex };
 }
 
 /** Procedural painted cumulus sprite: soft billows lit from above by warm sun. */
