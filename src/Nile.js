@@ -58,10 +58,16 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   ]);
   const first = (arr, idx = 0) => arr[idx] || arr.find(Boolean) || null;
   let bakkar3d = null, boat3d = null, boat3dRoot = null;
-  let newBoat = null; // { root, mixer, actions, seat, oarL, oarR, waterY }
-  let heroSeat3d = null; // 3D hero instance seated in new boat
-  let heroSeatId = null;
+  let newBoat = null; // { root: outer, outer, boatRoot, mixer, actions, seatOuter }
   const mats = new Set(), geos = new Set(), textures = new Set();
+  const ROW_CYCLE = 1.6;
+  const HERO_NILE_SCALE = 0.9;
+  const SEAT_DROP = 0.42;
+  const rowTimeScaleFor = (action) => {
+    const clip = action && action.getClip ? action.getClip() : null;
+    const d = clip && clip.duration > 0 ? clip.duration : ROW_CYCLE;
+    return d / ROW_CYCLE;
+  };
   const trackTex = (t) => { if (t) textures.add(t); return t; };
   [...boatTex, ...oarTex, ...waterTex, ...fishTex, ...palmTex,
    ...feluccaTex, ...crocTex, refTex, ...rowTex].forEach(trackTex);
@@ -73,67 +79,111 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   scene.fog = new T.FogExp2(0xc9dec9, 0.0068);
 
   // New boat GLB (Row + Bob + Seat_Player). Works for all players.
+  // The raw boat length runs along X; rotate +90deg around Y so the bow (+X)
+  // points down the river (-Z) and the oars sit on the X sides. Movement and
+  // lane tilt live on an outer Group; the inner boat keeps its own transform.
   try {
     const gltf = await new GLTFLoader().loadAsync(baseUrl + 'Boat_Row_Bob.glb');
     const boatRoot = gltf.scene;
-    // Normalize size/orientation: keep model as authored, just scale to gameplay size.
     const box = new T.Box3().setFromObject(boatRoot);
     const size = new T.Vector3(); box.getSize(size);
     const targetLen = 3.2; // fits lane while leaving room for oars
     const s = targetLen / Math.max(0.001, Math.max(size.x, size.y, size.z));
     boatRoot.scale.setScalar(s);
+    boatRoot.rotation.y = Math.PI / 2; // bow +X -> -Z (forward); oars on X sides
+    boatRoot.updateMatrixWorld(true);
     // Recenter horizontally and put hull on waterline.
     const box2 = new T.Box3().setFromObject(boatRoot);
     const center = new T.Vector3(); box2.getCenter(center);
     boatRoot.position.x -= center.x;
     boatRoot.position.z -= center.z;
     boatRoot.position.y -= box2.min.y; // sit on waterline (y=0 local)
+    boatRoot.updateMatrixWorld(true);
+
+    const outer = new T.Group();
+    outer.add(boatRoot);
+    outer.updateMatrixWorld(true);
 
     const mixer = new T.AnimationMixer(boatRoot);
     const actions = {};
     for (const clip of (gltf.animations || [])) actions[clip.name] = mixer.clipAction(clip);
-    if (actions.Row) { actions.Row.play(); actions.Row.setLoop(T.LoopRepeat); }
-    if (actions.Bob) { actions.Bob.play(); actions.Bob.setLoop(T.LoopRepeat); }
+    // Boat Bob also rotates BoatRoot/oars out of phase with the hero; float and
+    // bob are driven by the outer Group so only Row animates the boat here.
+    if (actions.Bob) actions.Bob.stop();
+    if (actions.Row) {
+      actions.Row.setLoop(T.LoopRepeat, Infinity);
+      actions.Row.timeScale = rowTimeScaleFor(actions.Row);
+      actions.Row.play();
+    }
 
     let seat = null;
     boatRoot.traverse((o) => { if (o.name === 'Seat_Player') seat = o; });
-    // Fallback seat if marker missing.
-    if (!seat) { seat = new T.Object3D(); seat.position.set(0, 0.45, -0.05); boatRoot.add(seat); }
+    let seatOuter = new T.Vector3(0.3041, 1.0138, -0.0510);
+    if (seat) {
+      const sw = new T.Vector3();
+      seat.getWorldPosition(sw);
+      seatOuter = outer.worldToLocal(sw);
+    }
 
-    newBoat = { root: boatRoot, mixer, actions, seat, baseY: 0 };
-    root.add(boatRoot);
+    newBoat = { root: outer, outer, boatRoot, mixer, actions, seat, seatOuter };
+    root.add(outer);
   } catch (err) {
     console.warn('[Nile] Boat_Row_Bob.glb failed, using fallback', err);
     newBoat = null;
   }
 
-  // 3D hero seated on the new boat (separate player file, works for all supported heroes).
+  // 3D hero seated in the boat (separate player file, works for all supported
+  // heroes). Placed in the outer Group from Seat_Player's position only, never
+  // parented under it, so the hero stays straight while the outer Group tilts.
   const seatHero = { inst: null, id: null };
-  const seatTmp = new T.Vector3();
+  let seatHeroLoadToken = 0;
+
+  function attachSeatHero(inst, hid) {
+    // Nile plays only the baked Row clip; Run/Idle/Jump/Hit stay completely off.
+    for (const [name, action] of Object.entries(inst.actions)) {
+      if (name !== 'Row') action.stop();
+    }
+    const g = inst.group;
+    g.position.copy(newBoat.seatOuter);
+    g.position.y -= SEAT_DROP;
+    g.rotation.set(0, Math.PI, 0); // back to camera, facing the bow (-Z)
+    g.scale.multiplyScalar(HERO_NILE_SCALE);
+
+    const row = inst.actions.Row;
+    const boatRow = newBoat.actions.Row;
+    if (row) {
+      row.reset();
+      row.setLoop(T.LoopRepeat, Infinity);
+      row.clampWhenFinished = false;
+      row.timeScale = rowTimeScaleFor(row);
+      row.play();
+      // Same phase as the boat Row action.
+      row.time = boatRow ? (boatRow.time % Math.max(1e-4, row.getClip().duration || ROW_CYCLE)) : 0;
+    }
+    newBoat.outer.add(g);
+    newBoat.hero = inst;
+    seatHero.inst = inst;
+    seatHero.id = hid;
+    inst.mixer.update(0);
+  }
+
   async function loadSeatHero(id) {
     if (!newBoat) return;
     if (seatHero.inst && seatHero.id === id) return;
-    if (seatHero.inst) { try { newBoat.seat.remove(seatHero.inst.group); } catch {} seatHero.inst = null; seatHero.id = null; }
     const hid = (id === 'girl' ? 'girl' : id === 'bobo' ? 'bobo' : id === 'bakkar' ? 'bakkar' : null);
     if (!hid) return;
+    const token = ++seatHeroLoadToken;
     try {
       await loadMagnificHero(hid, baseUrl);
+      if (token !== seatHeroLoadToken) return;
       const inst = createMagnificHeroInstance(hid);
       if (!inst) return;
-      // Place player on Seat_Player facing forward (away from camera, down river).
-      inst.group.rotation.y = Math.PI;
-      inst.group.position.set(0, 0, 0);
-      inst.group.scale.multiplyScalar(0.55); // fit inside boat
-      // Seated leg pose; arms will be driven by rowing cycle.
-      const b = inst.bones;
-      const get = (...ns) => ns.map((n) => b[n]).find(Boolean);
-      const LUL = get('LeftUpLeg', 'mixamorig:LeftUpLeg'), RUL = get('RightUpLeg', 'mixamorig:RightUpLeg');
-      const LL = get('LeftLeg', 'mixamorig:LeftLeg'), RL = get('RightLeg', 'mixamorig:RightLeg');
-      if (LUL) LUL.rotation.x = -1.2; if (RUL) RUL.rotation.x = -1.2;
-      if (LL) LL.rotation.x = 1.35; if (RL) RL.rotation.x = 1.35;
-      const hips = get('Hips', 'mixamorig:Hips'); if (hips) hips.position.y -= 0.18;
-      newBoat.seat.add(inst.group);
-      seatHero.inst = inst; seatHero.id = hid;
+      if (!inst.actions.Row) { console.warn('[Nile] Row clip missing for', hid); return; }
+      if (seatHero.inst) {
+        try { seatHero.inst.mixer.stopAllAction(); } catch {}
+        try { newBoat.outer.remove(seatHero.inst.group); } catch {}
+      }
+      attachSeatHero(inst, hid);
     } catch (err) { console.warn('[Nile] seat hero failed', id, err); }
   }
   if (newBoat && opts.heroId) await loadSeatHero(opts.heroId);
@@ -550,9 +600,43 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     score = 0; finished = false; docked = false; splashT = 0; strokePhase = 0; rowPhase = 0;
     monster.sp.visible = false; warnWhirl.sp.visible = false; warnBubbles.sp.visible = false;
     chaser.sp.visible = false; splash.sp.visible = false;
-    compo.mesh.visible = usesRowingFrames() && !use3D();
-    boat.mesh.visible = !usesRowingFrames();
-    if (boat3dRoot) boat3dRoot.visible = use3D();
+    compo.mesh.visible = !newBoat && usesRowingFrames() && !use3D();
+    boat.mesh.visible = !newBoat && !usesRowingFrames();
+    if (boat3dRoot) boat3dRoot.visible = !newBoat && use3D();
+    if (newBoat) {
+      newBoat.outer.visible = true;
+      newBoat.outer.position.set(lanes[1], 0, 0.4);
+      newBoat.outer.rotation.set(0, 0, 0);
+      newBoat.mixer.stopAllAction();
+      for (const [name, action] of Object.entries(newBoat.actions)) {
+        if (name !== 'Row') action.stop();
+      }
+      const row = newBoat.actions.Row;
+      if (row) {
+        row.reset();
+        row.setLoop(T.LoopRepeat, Infinity);
+        row.timeScale = rowTimeScaleFor(row);
+        row.play();
+        row.time = 0;
+      }
+      newBoat.mixer.update(0);
+      const heroInst = newBoat.hero || seatHero.inst;
+      if (heroInst) {
+        heroInst.mixer.stopAllAction();
+        for (const [name, action] of Object.entries(heroInst.actions)) {
+          if (name !== 'Row') action.stop();
+        }
+        const heroRow = heroInst.actions.Row;
+        if (heroRow) {
+          heroRow.reset();
+          heroRow.setLoop(T.LoopRepeat, Infinity);
+          heroRow.timeScale = rowTimeScaleFor(heroRow);
+          heroRow.play();
+          heroRow.time = 0;
+        }
+        heroInst.mixer.update(0);
+      }
+    }
     bladeL.sp.visible = false; bladeR.sp.visible = false;
     swirlL.sp.visible = false; swirlR.sp.visible = false;
     ringL.visible = false; ringR.visible = false;
@@ -614,56 +698,45 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
     if (newBoat) newBoat.root.visible = !docked;
 
     if (nb) {
-      // New Boat_Row_Bob.glb: Row (oars) + Bob (gentle water float) for ALL players.
-      const moving = !docked && distance < 709.5;
+      // New Boat_Row_Bob.glb: boat Row and hero Row run together, same phase,
+      // on an exact 1.6s cycle. The outer Group drives float, hop, lane tilt
+      // and heading; the inner boat keeps its own rotation/animations.
+      const moving = !docked;
       const rowAction = newBoat.actions.Row;
-      const bobAction = newBoat.actions.Bob;
-      // Sync rowing cycle to ~1.6s (clip is ~1.625s) and scale gently with speed.
-      const rowSpeed = moving ? Math.max(0.85, Math.min(1.25, (speed / Math.max(1, profile.speed)) * 1.02)) : 0;
+      const heroInst = seatHero.inst || newBoat.hero;
+      const heroRow = heroInst ? heroInst.actions.Row : null;
       if (rowAction) {
         rowAction.paused = !moving;
-        rowAction.timeScale = rowSpeed || 1;
+        rowAction.timeScale = rowTimeScaleFor(rowAction);
       }
-      if (bobAction) {
-        bobAction.paused = false;
-        bobAction.timeScale = moving ? 0.9 : 0.45; // calm bob at shore
-      }
-      newBoat.mixer.update(dt);
-
-      // Gentle float on waterline; Bob clip handles the small boat motion.
-      const gentleBob = Math.sin(time * 1.8) * 0.012;
-      newBoat.root.position.set(laneX + shakeX, gentleBob + hopY * 0.35, -distance + 0.4);
-      newBoat.root.rotation.set(0, tilt * 0.35, Math.sin(time * 1.2) * 0.015 + tilt * 0.18);
-
-      // Seat the 3D hero (separate player file) and sync arm rowing to boat cycle.
-      if (seatHero.inst) {
-        const inst = seatHero.inst;
-        const b = inst.bones;
-        const get = (...ns) => ns.map((n) => b[n]).find(Boolean);
-        // Row cycle phase from the boat Row action so hands follow oar handles.
-        const dur = (rowAction && rowAction.getClip()) ? rowAction.getClip().duration : 1.625;
-        const phase = rowAction ? ((rowAction.time % dur) / dur) * Math.PI * 2 : strokePhase;
-        const stroke2 = Math.sin(phase);
-        const pull2 = Math.max(0, stroke2);
-        // Lean forward on reach, lean back on pull.
-        const spine = get('Spine', 'mixamorig:Spine');
-        const spine1 = get('Spine1', 'mixamorig:Spine1');
-        if (spine) spine.rotation.x = -stroke2 * 0.16;
-        if (spine1) spine1.rotation.x = -stroke2 * 0.08;
-        // Arms: reach forward, then pull back with bent elbows.
-        for (const side of ['Left', 'Right']) {
-          const arm = get(side + 'Arm', 'mixamorig:' + side + 'Arm');
-          const fore = get(side + 'ForeArm', 'mixamorig:' + side + 'ForeArm');
-          const sign = side === 'Left' ? -1 : 1;
-          if (arm) arm.rotation.set(-0.95 - stroke2 * 0.55, 0, sign * (0.28 + pull2 * 0.10));
-          if (fore) fore.rotation.set(-0.35 - pull2 * 1.0, 0, 0);
+      if (heroInst) {
+        for (const [name, action] of Object.entries(heroInst.actions)) {
+          if (name !== 'Row') action.stop();
         }
-        inst.mixer.update(0); // apply bone pose
-        inst.group.visible = !docked;
+        if (heroRow) {
+          heroRow.paused = !moving;
+          heroRow.timeScale = rowTimeScaleFor(heroRow);
+          if (rowAction) {
+            const dur = Math.max(1e-4, heroRow.getClip().duration || ROW_CYCLE);
+            const boatDur = Math.max(1e-4, rowAction.getClip().duration || ROW_CYCLE);
+            const phase = (rowAction.time % boatDur) / boatDur;
+            heroRow.time = phase * dur;
+          }
+        }
+      }
+      if (moving) {
+        newBoat.mixer.update(dt);
+        if (heroInst) heroInst.mixer.update(dt);
       }
 
-      // Expose seat world position for camera/main logic.
-      newBoat.seat.getWorldPosition(seatTmp);
+      // Outer Group: gentle float on the waterline + jump + lane tilt.
+      const gentleBob = Math.sin(time * 1.8) * 0.028 + Math.sin(time * 2.7 + 0.7) * 0.014;
+      const outerRoll = Math.sin(time * 1.5) * 0.028 + Math.sin(time * 2.2 + 0.4) * 0.012 + tilt * 0.5;
+      const outerPitch = Math.sin(time * 1.35 + 0.8) * 0.016 - (hopY > 0 ? hopVel * 0.008 : 0);
+      newBoat.outer.position.set(laneX + shakeX, gentleBob + hopY * 0.9, -distance + 0.4);
+      newBoat.outer.rotation.set(outerPitch, 0, outerRoll);
+
+      if (heroInst) heroInst.group.visible = !docked;
       playerPos.set(laneX, hopY, -distance);
     } else if (is3D) {
       // 3D rowboat STL + animated 3D Bakkar GLB seated inside with Bakkar's

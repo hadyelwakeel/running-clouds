@@ -182,14 +182,14 @@ export function createBoatMesh() {
 
 export function hasBakkarAssets() { return !!cache; }
 
-// --- Magnific textured hero GLBs (Run/Idle/Jump/Hit) for running maps, NOT Nile ---
+// --- Magnific textured hero GLBs (Run/Idle/Jump/Hit + Row for Nile) ---
 const magnificCache = {};
 const MAGNIFIC_CONFIG = {
-  bakkar: { file: 'Bakkar_Magnific_Run_Idle_Jump_Hit.glb', scale: 2.05 / 1.7 },
-  girl:   { file: 'Sofi_Run_Idle_Jump_Hit.glb',            scale: 2.05 / 1.2 },
+  bakkar: { file: 'Bakkar_Run_Idle_Jump_Hit_Row.glb', scale: 2.05 / 1.7 },
+  girl:   { file: 'Sofi_Run_Idle_Jump_Hit.glb',       scale: 2.05 / 1.2, rowFile: 'Sofi_Row.glb' },
   // Bobo: use the arms-open jump GLB as the base model/Jump, and pull
-  // Run/Idle/Hit from the main Bobo GLB.
-  bobo:   { file: 'Bobo_Jump_Arms_Open.glb',               scale: 2.05 / 1.7, extraAnimFile: 'Bobo_Run_Idle_Jump_Hit.glb' },
+  // Run/Idle/Hit from the main Bobo GLB; Row (Nile) comes from Bobo_Row.glb.
+  bobo:   { file: 'Bobo_Jump_Arms_Open.glb',          scale: 2.05 / 1.7, extraAnimFile: 'Bobo_Run_Idle_Jump_Hit.glb', rowFile: 'Bobo_Row.glb' },
 };
 
 export async function loadMagnificHero(heroId, baseUrl = '/assets/') {
@@ -231,6 +231,19 @@ export async function loadMagnificHero(heroId, baseUrl = '/assets/') {
         animations = animations.filter((a) => a.name !== 'Jump').concat([jumpClip]);
       }
     } catch (err) { console.warn('[hero3d] jump override failed', heroId, err); }
+  }
+
+  // Optional Row clip (for the Nile rowing stage). Kept separate so base map
+  // assets don't need Row baked into every hero GLB.
+  if (cfg.rowFile) {
+    try {
+      const rg = await new GLTFLoader().loadAsync(baseUrl + cfg.rowFile);
+      const rowClip = (rg.animations || []).find((a) => a.name === 'Row') || (rg.animations || [])[0];
+      if (rowClip) {
+        rowClip.name = 'Row';
+        animations = animations.filter((a) => a.name !== 'Row').concat([rowClip]);
+      }
+    } catch (err) { console.warn('[hero3d] row clip load failed', heroId, err); }
   }
   magnificCache[heroId] = { scene: gltf.scene, animations, scale: cfg.scale };
   return magnificCache[heroId];
