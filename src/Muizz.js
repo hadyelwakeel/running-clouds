@@ -2253,12 +2253,13 @@ vec3 muizzGalabeyaTarget(float idx) {
     g.rotation.y = rotY;
     g.scale.setScalar(scale);
 
-    const metalMat = makeMat(0x5a646d, 0.72, 0.28);
-    const rubberMat = makeMat(0x1e1f22, 0.9, 0.08);
-    const frameMat = makeMat(0x2f7a4f, 0.55, 0.2);
-    const seatMat = makeMat(0x3b2a1d, 0.85, 0.06);
-    const sackMat = makeMat(0xcdb07a, 0.95, 0.03);
-    const ropeMat = makeMat(0x8a6a42, 0.9, 0.04);
+    const mat = (color, roughness = 0.8, metalness = 0.05) => new T.MeshStandardMaterial({ color, roughness, metalness });
+    const metalMat = mat(0x5a646d, 0.72, 0.28);
+    const rubberMat = mat(0x1e1f22, 0.9, 0.08);
+    const frameMat = mat(0x2f7a4f, 0.55, 0.2);
+    const seatMat = mat(0x3b2a1d, 0.85, 0.06);
+    const sackMat = mat(0xcdb07a, 0.95, 0.03);
+    const ropeMat = mat(0x8a6a42, 0.9, 0.04);
 
     const wheelGeo = new T.TorusGeometry(0.34, 0.05, 10, 18);
     const rimGeo = new T.TorusGeometry(0.24, 0.02, 8, 16);
