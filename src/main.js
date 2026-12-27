@@ -585,9 +585,16 @@ let chapterSwitchToken = 0;
     pitch: bootTitleMuizz ? 0.2 : 0.22,
     targetPitch: bootTitleMuizz ? 0.2 : 0.22,
     dist: bootTitleMuizz ? 8.5 : 8.4,
+    zoom: 0,
     focus: new THREE.Vector3(0, 1.25, START_Z),
     lastLookTime: -99,
   };
+
+  window.addEventListener('wheel', (e) => {
+    if (state === 'title') return;
+    e.preventDefault();
+    cam.zoom = clamp(cam.zoom + Math.sign(e.deltaY) * 0.6, -3.5, 6);
+  }, { passive: false });
 
   // Migrate verified Skyway completion for existing players.
   const prevBestSky = parseInt(storageGet(STORAGE_BEST, '0'), 10) || 0;
@@ -2966,7 +2973,8 @@ let chapterSwitchToken = 0;
 
     cam.yaw = dampAngle(cam.yaw, cam.targetYaw, titleMode ? 1.6 : 11, dt);
     cam.pitch = damp(cam.pitch, cam.targetPitch, titleMode ? 1.4 : 11, dt);
-    const dist = titleMode ? (portrait ? 10.2 : 8.5) : celebrateMode ? 9.0 : chapter === 'nile' ? (portrait ? 10.4 : 9.4) : portrait ? 9.4 : 7.9;
+    const baseDist = titleMode ? (portrait ? 10.2 : 8.5) : celebrateMode ? 9.0 : chapter === 'nile' ? (portrait ? 10.4 : 9.4) : portrait ? 9.4 : 7.9;
+    const dist = clamp(baseDist + (titleMode ? 0 : cam.zoom), 4.5, 16);
     cam.dist = damp(cam.dist, dist, 2.5, dt);
 
     const focusTargetY = player.pos.y + (chapter === 'nile' ? 0.95 : 1.25);
