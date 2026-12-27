@@ -2339,3 +2339,40 @@ body.is-touch .menu-rotate{ display:inline-flex; }
 }
 #screenStart .hero-card-glow { display: none !important; }
 #screenStart .hero-card:hover { transform: none !important; }
+
+/* Mazin/Hady/Trikos: full character image on right side of menu card (no crop) */
+.hero-card:has(.hero-card-img-right) {
+  position: relative;
+  overflow: hidden;
+}
+.hero-card .hero-card-img.hero-card-img-right {
+  position: absolute !important;
+  right: 6px;
+  bottom: 0;
+  top: auto;
+  left: auto;
+  height: 96% !important;
+  width: auto !important;
+  max-width: 42%;
+  object-fit: contain !important;
+  object-position: bottom right !important;
+  transform: none !important;
+  z-index: 2;
+  opacity: 1;
+  visibility: visible;
+  display: block;
+  pointer-events: none;
+}
+.hero-card .hero-card-art:has(.hero-card-img-right) {
+  position: static !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  height: 0 !important;
+  overflow: visible !important;
+}
+.hero-card:has(.hero-card-img-right) .hero-card-meta {
+  position: relative;
+  z-index: 3;
+  padding-right: 40%;
+}
+.hero-card:has(.hero-card-img-right) .hero-card-glow { z-index: 1; }
