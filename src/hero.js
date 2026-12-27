@@ -424,7 +424,8 @@ export function createHero(initialId = 'girl') {
       const hasClip = (a) => !!(a && a.getClip && a.getClip());
 
       if (mode === 'run') {
-        const played = playLoop(run, Math.max(0.35, Math.min(1.6, (state.speed || 0) / 7.8)));
+        const runTimeScale = (heroId === 'hady') ? 1.0 : Math.max(0.35, Math.min(1.6, (state.speed || 0) / 7.8));
+        const played = playLoop(run, runTimeScale);
         if (!played) {
           hero3d.mixer.stopAllAction();
           // Procedural fallback for static GLB models (no run clip): bob + lean.
