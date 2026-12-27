@@ -2974,7 +2974,7 @@ let chapterSwitchToken = 0;
     cam.yaw = dampAngle(cam.yaw, cam.targetYaw, titleMode ? 1.6 : 11, dt);
     cam.pitch = damp(cam.pitch, cam.targetPitch, titleMode ? 1.4 : 11, dt);
     const baseDist = titleMode ? (portrait ? 10.2 : 8.5) : celebrateMode ? 9.0 : chapter === 'nile' ? (portrait ? 10.4 : 9.4) : portrait ? 9.4 : 7.9;
-    const dist = clamp(baseDist + (titleMode ? 0 : cam.zoom), 4.5, 16);
+    const dist = clamp(baseDist + (titleMode ? 0 : cam.zoom), 1.8, 16);
     cam.dist = damp(cam.dist, dist, 2.5, dt);
 
     const focusTargetY = player.pos.y + (chapter === 'nile' ? 0.95 : 1.25);
