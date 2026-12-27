@@ -593,7 +593,7 @@ let chapterSwitchToken = 0;
   window.addEventListener('wheel', (e) => {
     if (state === 'title') return;
     e.preventDefault();
-    cam.zoom = clamp(cam.zoom + Math.sign(e.deltaY) * 0.6, -3.5, 6);
+    cam.zoom = clamp(cam.zoom + Math.sign(e.deltaY) * 0.6, -6.5, 6);
   }, { passive: false });
 
   // Migrate verified Skyway completion for existing players.

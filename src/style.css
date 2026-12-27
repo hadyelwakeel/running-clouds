@@ -2340,22 +2340,22 @@ body.is-touch .menu-rotate{ display:inline-flex; }
 #screenStart .hero-card-glow { display: none !important; }
 #screenStart .hero-card:hover { transform: none !important; }
 
-/* Mazin/Hady/Trikos: full character image on right side of menu card (no crop) */
+/* Mazin/Hady/Trikos: full character image on left side of menu card (no crop) */
 .hero-card:has(.hero-card-img-right) {
   position: relative;
   overflow: hidden;
 }
 .hero-card .hero-card-img.hero-card-img-right {
   position: absolute !important;
-  right: 6px;
+  left: 6px;
   bottom: 0;
   top: auto;
-  left: auto;
+  right: auto;
   height: 96% !important;
   width: auto !important;
   max-width: 42%;
   object-fit: contain !important;
-  object-position: bottom right !important;
+  object-position: bottom left !important;
   transform: none !important;
   z-index: 2;
   opacity: 1;
@@ -2373,6 +2373,10 @@ body.is-touch .menu-rotate{ display:inline-flex; }
 .hero-card:has(.hero-card-img-right) .hero-card-meta {
   position: relative;
   z-index: 3;
-  padding-right: 40%;
+  margin-left: auto;
+  padding-left: 40%;
+  padding-right: 0;
+  text-align: right;
+  align-items: flex-end;
 }
 .hero-card:has(.hero-card-img-right) .hero-card-glow { z-index: 1; }
