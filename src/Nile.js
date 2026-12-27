@@ -171,7 +171,7 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   async function loadSeatHero(id) {
     if (!newBoat) return;
     if (seatHero.inst && seatHero.id === id) return;
-    const hid = (id === 'girl' ? 'girl' : id === 'bobo' ? 'bobo' : id === 'bakkar' ? 'bakkar' : null);
+    const hid = (id === 'girl' || id === 'bobo' || id === 'bakkar' || id === 'mazin' || id === 'hady' || id === 'trikos') ? id : null;
     if (!hid) return;
     const token = ++seatHeroLoadToken;
     try {
