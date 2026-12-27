@@ -274,6 +274,12 @@ export function createMagnificHeroInstance(heroId) {
   const actions = {};
   for (const clip of cache.animations) actions[clip.name] = mixer.clipAction(clip);
   group.scale.setScalar(cache.scale || 1);
+  // Auto-ground the model so feet sit on y=0 (prevents floating/sinking).
+  group.updateMatrixWorld(true);
+  const box = new T.Box3().setFromObject(group);
+  if (Number.isFinite(box.min.y) && Math.abs(box.min.y) > 0.01) {
+    group.position.y -= box.min.y;
+  }
   return { group, mixer, bones, defaults, actions };
 }
 
