@@ -2380,3 +2380,9 @@ body.is-touch .menu-rotate{ display:inline-flex; }
   align-items: flex-end;
 }
 .hero-card:has(.hero-card-img-right) .hero-card-glow { z-index: 1; }
+
+/* Lighter menu interactions */
+.hero-card, .start-btn, .chapter-card, .hero-card-img, .hero-card-glow { transition: none !important; }
+.hero-card:hover .hero-card-img, .hero-card.selected .hero-card-img { transform: none !important; }
+.hero-card:hover, .start-btn:hover { transform: none !important; }
+.hero-bar, .chapter-card, .start-btn { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
