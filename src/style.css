@@ -2347,7 +2347,7 @@ body.is-touch .menu-rotate{ display:inline-flex; }
 }
 .hero-card .hero-card-img.hero-card-img-right {
   position: absolute !important;
-  left: 6px;
+  left: 14px;
   bottom: 0;
   top: auto;
   right: auto;
