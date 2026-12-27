@@ -197,7 +197,7 @@ const MAGNIFIC_CONFIG = {
   // Bobo: use the arms-open jump GLB as the base model/Jump, and pull
   // Run/Idle/Hit from the main Bobo GLB; Row (Nile) comes from Bobo_Row.glb.
   bobo:   { file: 'Bobo_Jump_Arms_Open.glb',          scale: 2.05 / 1.7, extraAnimFile: 'Bobo_Run_Idle_Jump_Hit.glb', rowFile: 'Bobo_Row.glb' },
-  mazin:  { file: 'Mazin_Run_Idle_Jump_Hit_Row.glb',  scale: 0.92, jumpFile: 'Mazin_Jump.glb' },
+  mazin:  { file: 'Mazin_Run.glb',  scale: 0.92, extraAnimFile: 'Mazin_Run_Idle_Jump_Hit_Row.glb', jumpFile: 'Mazin_Jump.glb' },
   hady:   { file: 'Hady_Run_Idle_Jump_Hit_Row.glb',   scale: 1.0 },
   trikos: { file: 'Trikos_Run_Idle_Jump_Hit_Row.glb', scale: 1.0 },
 };
@@ -209,7 +209,18 @@ export async function loadMagnificHero(heroId, baseUrl = '/assets/') {
   const gltf = await makeGLTFLoader().loadAsync(baseUrl + cfg.file);
   // Keep the model's own baked texture/colours intact.
   gltf.scene.traverse((o) => { if (o.isMesh && o.material) o.material.side = T.DoubleSide; });
-  let animations = gltf.animations || [];
+  let animations = (gltf.animations || []).slice();
+  // Normalize common clip names (some GLBs use Armature|RunFast|baselayer etc.)
+  const ensureClipName = (want, patterns) => {
+    if (animations.find((a) => a.name === want)) return;
+    const found = animations.find((a) => patterns.some((p) => p.test(a.name)));
+    if (found) { const c = found.clone(); c.name = want; animations.push(c); }
+  };
+  ensureClipName('Run', [/^Run/i, /RunFast/i, /\|Run/i]);
+  ensureClipName('Idle', [/^Idle/i, /\|Idle/i]);
+  ensureClipName('Jump', [/^Jump/i, /\|Jump/i]);
+  ensureClipName('Hit', [/^Hit/i, /\|Hit/i]);
+  ensureClipName('Row', [/^Row/i, /\|Row/i]);
 
   // Optional extra animation source (e.g. Bobo: base is arms-open jump GLB,
   // Run/Idle/Hit come from the main GLB).
