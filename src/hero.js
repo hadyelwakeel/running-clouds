@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { createBakkarRun } from './BakkarRun.mjs';
-import { loadMagnificHero, createMagnificHeroInstance } from './Bakkar3D.js';
+import { loadMagnificHero, createMagnificHeroInstance, disposeMagnificHero } from './Bakkar3D.js';
 
 const HEROES = {
   girl: { name: 'Sofi', label: 'Sky Runner', tagline: 'Koala on board. Eyes on the horizon.', color: '#ffb38f' },
   bobo: { name: 'Bobo', label: 'Cloud Cruiser', tagline: 'Donut in hand. Zero fear.', color: '#ffd38f' },
   bakkar: { name: 'Bakkar', label: 'Desert Dash', tagline: 'Green cap. Big heart. Wild jumps.', color: '#8fd17a' },
   mazin: { name: 'Mazin', label: 'Street Runner', tagline: 'Fast feet. No goat needed.', color: '#7ec8ff' },
+  hady: { name: 'Hady', label: 'New Runner', tagline: 'Ready to run.', color: '#9ad1ff' },
+  trikos: { name: 'Trikos', label: 'Street Runner', tagline: 'Ready to run.', color: '#8fd1ff' },
 };
 
 const STATES = ['run', 'jump', 'collision', 'win', 'loss'];
@@ -119,7 +121,7 @@ export function createHero(initialId = 'girl') {
   const pending = new Map(); // key -> Promise
 
   // Magnific textured 3D hero (Run/Idle/Jump/Hit) for running maps (never Nile).
-  const MAGNIFIC_HEROES = new Set(['bakkar', 'girl', 'bobo', 'mazin']);
+  const MAGNIFIC_HEROES = new Set(['bakkar', 'girl', 'bobo', 'mazin', 'hady', 'trikos']);
   async function ensureHero3D(id = heroId) {
     if (!MAGNIFIC_HEROES.has(id)) return;
     if (hero3d && hero3dId === id) return;
@@ -286,10 +288,20 @@ export function createHero(initialId = 'girl') {
   function setHero(id) {
     if (!HEROES[id]) return;
     if (heroId === id) return;
+    const prevHeroId = heroId;
     heroId = id;
     bakkarRunCtrl = null;
     bakkarRunTexture = null;
     last3dMode = '';
+    // Dispose previous 3D hero resources to keep menu/game memory light.
+    if (hero3d) {
+      try { root.remove(hero3d.group); } catch {}
+      hero3d = null;
+      hero3dId = null;
+    }
+    if (prevHeroId && prevHeroId !== id && MAGNIFIC_HEROES.has(prevHeroId)) {
+      try { disposeMagnificHero(prevHeroId); } catch {}
+    }
     // Re-apply current visual on new hero sheets.
     const m = mode;
     mode = '__reset__';

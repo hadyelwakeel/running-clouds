@@ -198,6 +198,8 @@ const MAGNIFIC_CONFIG = {
   // Run/Idle/Hit from the main Bobo GLB; Row (Nile) comes from Bobo_Row.glb.
   bobo:   { file: 'Bobo_Jump_Arms_Open.glb',          scale: 2.05 / 1.7, extraAnimFile: 'Bobo_Run_Idle_Jump_Hit.glb', rowFile: 'Bobo_Row.glb' },
   mazin:  { file: 'Mazin_Run_Idle_Jump_Hit_Row.glb',  scale: 0.92 },
+  hady:   { file: 'Hady_Run_Idle_Jump_Hit_Row.glb',   scale: 1.0 },
+  trikos: { file: 'Trikos_Run_Idle_Jump_Hit_Row.glb', scale: 1.0 },
 };
 
 export async function loadMagnificHero(heroId, baseUrl = '/assets/') {
@@ -276,6 +278,26 @@ export function createMagnificHeroInstance(heroId) {
 }
 
 export function hasMagnificHero(heroId) { return !!magnificCache[heroId]; }
+
+export function disposeMagnificHero(heroId) {
+  const c = magnificCache[heroId];
+  if (!c) return;
+  try {
+    c.scene.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) {
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        mats.forEach((m) => {
+          for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap']) {
+            if (m[k]) m[k].dispose?.();
+          }
+          m.dispose?.();
+        });
+      }
+    });
+  } catch {}
+  delete magnificCache[heroId];
+}
 
 // Backward-compat wrappers (Bakkar).
 export async function loadBakkarMagnificRun(baseUrl = '/assets/') { return loadMagnificHero('bakkar', baseUrl); }
