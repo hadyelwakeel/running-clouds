@@ -217,6 +217,43 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   const hemi = new T.HemisphereLight(0xf5f3d6, 0x2d5a4c, 0.55); root.add(hemi);
 
   const clock = { t: { value: 0 } };
+  function waveHeight(x, z, t) {
+    return Math.sin(z * 0.85 + t * 2.3 + Math.sin(x * 0.7 + t * 0.4) * 1.4) * 0.075
+      + Math.sin(x * 2.1 - z * 0.55 + t * 1.5) * 0.035;
+  }
+
+  // 3D fish around the boat (lazy-loaded)
+  const fishGroup = new T.Group();
+  fishGroup.name = 'nile-fish3d';
+  root.add(fishGroup);
+  const fish3d = [];
+  (async function loadFish3D() {
+    const files = ['common-carp.glb', 'channel-catfish.glb', 'european-perch.glb', 'bluegill.glb'];
+    const loader = new GLTFLoader();
+    const loaded = await Promise.all(files.map(async (f) => {
+      try { return (await loader.loadAsync(baseUrl + 'fish3d/' + f)).scene; } catch { return null; }
+    }));
+    const templates = loaded.filter(Boolean);
+    if (!templates.length) return;
+    for (let i = 0; i < 10; i++) {
+      const src = templates[i % templates.length];
+      const m = src.clone(true);
+      m.scale.setScalar(0.18 + (i % 3) * 0.04);
+      m.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+      fishGroup.add(m);
+      fish3d.push({
+        m,
+        phase: Math.random() * Math.PI * 2,
+        radius: 2.0 + (i % 4) * 0.9,
+        speed: 0.45 + Math.random() * 0.45,
+        dir: i % 2 ? 1 : -1,
+        jumpT: -Math.random() * 7,
+        jumpDur: 1.0 + Math.random() * 0.35,
+        yOff: -0.22 - (i % 3) * 0.12,
+        zOff: (i % 5) * 1.8,
+      });
+    }
+  })().catch(() => {});
   // Warm blue sky with soft clouds and golden horizon light (reference look).
   const skyMat = new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false,
@@ -729,11 +766,17 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
         if (heroInst) heroInst.mixer.update(dt);
       }
 
-      // Outer Group: gentle float on the waterline + jump + lane tilt.
-      const gentleBob = Math.sin(time * 1.8) * 0.028 + Math.sin(time * 2.7 + 0.7) * 0.014;
-      const outerRoll = Math.sin(time * 1.5) * 0.028 + Math.sin(time * 2.2 + 0.4) * 0.012 + tilt * 0.5;
-      const outerPitch = Math.sin(time * 1.35 + 0.8) * 0.016 - (hopY > 0 ? hopVel * 0.008 : 0);
-      newBoat.outer.position.set(laneX + shakeX, gentleBob + hopY * 0.9, -distance + 0.4);
+      // Float/tilt on real 3D waves.
+      const bz = -distance + 0.4;
+      const bx = laneX + shakeX;
+      const wh = waveHeight(bx, bz, time);
+      const whFront = waveHeight(bx, bz - 1.2, time);
+      const whBack = waveHeight(bx, bz + 1.2, time);
+      const whLeft = waveHeight(bx - 0.8, bz, time);
+      const whRight = waveHeight(bx + 0.8, bz, time);
+      const outerPitch = Math.atan2(whBack - whFront, 2.4) - (hopY > 0 ? hopVel * 0.008 : 0);
+      const outerRoll = Math.atan2(whRight - whLeft, 1.6) + tilt * 0.35;
+      newBoat.outer.position.set(bx, wh + hopY * 0.9, bz);
       newBoat.outer.rotation.set(outerPitch, 0, outerRoll);
 
       if (heroInst) heroInst.group.visible = !docked;
@@ -742,8 +785,13 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
       // 3D rowboat STL + animated 3D Bakkar GLB seated inside with Bakkar's
       // colours: arms reach forward, then pull back bending elbows toward the
       // chest as the oars sweep through the water; torso leans with the stroke.
-      boat3dRoot.position.set(laneX + shakeX, bob + hopY, -distance + 0.4);
-      boat3dRoot.rotation.set(0, tilt * 0.45, lean * 0.65);
+      const bz2 = -distance + 0.4;
+      const bx2 = laneX + shakeX;
+      const wh2 = waveHeight(bx2, bz2, time);
+      const pitch2 = Math.atan2(waveHeight(bx2, bz2 + 1.2, time) - waveHeight(bx2, bz2 - 1.2, time), 2.4);
+      const roll2 = Math.atan2(waveHeight(bx2 + 0.8, bz2, time) - waveHeight(bx2 - 0.8, bz2, time), 1.6) + tilt * 0.35;
+      boat3dRoot.position.set(bx2, wh2 + hopY, bz2);
+      boat3dRoot.rotation.set(pitch2, tilt * 0.45, roll2);
       const b = bakkar3d.bones;
       const armReach = -0.95 - stroke * 0.55; // negative = reach forward/out
       const elbow = -0.45 - pull * 1.05;      // bends toward chest on the pull
@@ -901,6 +949,28 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
       }
     }
 
+    // 3D fish swim around the boat and jump out of the water.
+    for (const f of fish3d) {
+      f.jumpT += dt;
+      const around = time * f.speed * f.dir + f.phase;
+      const bx = laneX + Math.cos(around) * f.radius;
+      const bz = -distance + Math.sin(around) * f.radius * 0.55 + f.zOff;
+      const surface = waveHeight(bx, bz, time);
+      let y = surface + f.yOff;
+      let pitch = 0;
+      if (f.jumpT > 4.5) {
+        const p = (f.jumpT - 4.5) / f.jumpDur;
+        if (p <= 1) {
+          y = surface + Math.sin(p * Math.PI) * 1.4;
+          pitch = (0.5 - p) * 1.2;
+        } else {
+          f.jumpT = -Math.random() * 3;
+        }
+      }
+      f.m.position.set(bx, y, bz);
+      f.m.rotation.set(pitch, -around + (f.dir > 0 ? Math.PI / 2 : -Math.PI / 2), 0);
+    }
+
     // Feluccas drift gently alongside, never colliding.
     for (const f of feluccas) {
       f.sp.position.x = f.baseX + Math.sin(time * 0.35 + f.baseZ) * 1.2;
@@ -935,6 +1005,13 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
 
   function dispose() {
     root.removeFromParent();
+    fishGroup.traverse((o) => {
+      if (o.geometry) o.geometry.dispose?.();
+      if (o.material) {
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        ms.forEach((m) => { for (const k of ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap']) m?.[k]?.dispose?.(); m?.dispose?.(); });
+      }
+    });
     for (const m of mats) m.dispose();
     for (const g of geos) g.dispose();
     for (const t of textures) t.dispose?.();
