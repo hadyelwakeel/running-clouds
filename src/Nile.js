@@ -2,6 +2,7 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { loadBakkarAssets, createBakkarInstance, createBoatMesh, loadMagnificHero, createMagnificHeroInstance } from './Bakkar3D.js';
+import { createRealisticRiverWaves, applyBoatBuoyancy } from './RealisticRiverWaves.js';
 
 export const length = 720;
 export const lanes = [-3.4, 0, 3.4];
@@ -216,12 +217,6 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   const amb = new T.AmbientLight(0xeaf3e0, 0.78); root.add(amb);
   const hemi = new T.HemisphereLight(0xf5f3d6, 0x2d5a4c, 0.55); root.add(hemi);
 
-  const clock = { t: { value: 0 } };
-  function waveHeight(x, z, t) {
-    return Math.sin(z * 0.85 + t * 2.3 + Math.sin(x * 0.7 + t * 0.4) * 1.4) * 0.075
-      + Math.sin(x * 2.1 - z * 0.55 + t * 1.5) * 0.035;
-  }
-
   // 3D fish around the boat (lazy-loaded)
   const fishGroup = new T.Group();
   fishGroup.name = 'nile-fish3d';
@@ -281,46 +276,45 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   const sky = new T.Mesh(new T.SphereGeometry(420, 32, 18), skyMat);
   root.add(sky); mats.add(skyMat); geos.add(sky.geometry);
 
-  // Realistic Nile water: deep blue swells, green shallows at the banks,
-  // golden sun glints on wave crests and soft white foam (no flat dash flecks).
-  const waterMat = new T.ShaderMaterial({
-    uniforms: { t: clock.t },
-    vertexShader: `varying vec3 p;varying float h;uniform float t;
-    void main(){vec4 wp=modelMatrix*vec4(position,1.);p=wp.xyz;
-    h=sin(p.z*.85+t*2.3+sin(p.x*.7+t*.4)*1.4)*.075+sin(p.x*2.1-p.z*.55+t*1.5)*.035;
-    wp.y+=h;gl_Position=projectionMatrix*viewMatrix*wp;}`,
-    fragmentShader: `varying vec3 p;varying float h;uniform float t;
-    float hash(vec2 q){return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453);}
-    float noise(vec2 q){vec2 i=floor(q),f=fract(q);f=f*f*(3.-2.*f);
-    return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
-    void main(){
-      float d=distance(cameraPosition,p);
-      vec2 uv=vec2(p.x*1.15,p.z*.9+t*2.9);
-      // Layered directional swells + small wind ripples
-      float w1=sin(uv.y*1.05+sin(uv.x*.55)*1.3)*.5+.5;
-      float w2=sin(uv.y*2.2-uv.x*.75+t*.9)*.5+.5;
-      float n1=noise(uv*.48),n2=noise(uv*1.7+vec2(t*.2,0.)),n3=noise(uv*4.3-vec2(0.,t*.7));
-      float ripple=w1*.34+w2*.2+n1*.2+n2*.16+n3*.1;
-      vec3 deep=vec3(.025,.20,.31),mid=vec3(.06,.39,.50),shallow=vec3(.12,.50,.46);
-      vec3 c=mix(deep,mid,smoothstep(.22,.78,ripple));
-      float edge=smoothstep(4.2,10.8,abs(p.x));
-      c=mix(c,shallow,edge*.58);
-      // Golden sun glints concentrated on wave crests, upper-left sun path
-      float sunLane=1.-smoothstep(1.,9.,abs(p.x+3.5));
-      float crest=smoothstep(.62,.92,ripple)*pow(n3,1.5);
-      c+=vec3(1.,.84,.52)*crest*(.45+1.55*sunLane);
-      // Soft white foam only on the sharpest crests and along the banks
-      float foam=smoothstep(.84,.98,w2*.45+n3*.55)*.22;
-      float shore=smoothstep(8.6,11.2,abs(p.x))*(.45+.55*sin(p.z*1.5+t*2.8+sin(p.x*2.)))*.45;
-      c=mix(c,vec3(.96,.98,.96),clamp(foam+shore,0.,.62));
-      // Warm hazy reflection toward the horizon
-      c=mix(c,vec3(.70,.82,.86),smoothstep(55.,210.,d)*.55);
-      gl_FragColor=vec4(c,1.);
-    }`,
+  // Realistic river waves (replaces previous water).
+  const isMobile = typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)')?.matches || window.innerWidth < 900);
+  const water = createRealisticRiverWaves(T, {
+    width: 26,
+    length: 260,
+    quality: isMobile ? 'medium' : 'high',
+    amplitudeScale: 1.0,
+    deepColor: 0x0b4a63,
+    shallowColor: 0x2e8fa3,
+    skyColor: 0xbfe3ee,
   });
-  const water = new T.Mesh(new T.PlaneGeometry(24, 900, 48, 220), waterMat);
-  water.rotation.x = -Math.PI / 2; water.position.set(0, -0.05, -360);
-  root.add(water); mats.add(waterMat); geos.add(water.geometry);
+  water.mesh.position.set(0, -0.05, 0);
+  root.add(water.mesh);
+
+  // Sea waves ambient loop (Nile only).
+  let seaAudio = null;
+  let seaAudioWanted = false;
+  let seaAudioFade = 0;
+  try {
+    const a = new Audio();
+    const canOgg = !!a.canPlayType && a.canPlayType('audio/ogg; codecs="vorbis"');
+    seaAudio = new Audio(canOgg ? (baseUrl + 'audio/sea-waves-loop.ogg') : (baseUrl + 'audio/sea-waves-loop.mp3'));
+    seaAudio.loop = true;
+    seaAudio.preload = 'auto';
+    seaAudio.volume = 0;
+  } catch { seaAudio = null; }
+  function syncSeaAudio(dt, playing) {
+    if (!seaAudio) return;
+    seaAudioWanted = !!playing;
+    const target = seaAudioWanted ? 0.35 : 0;
+    seaAudioFade += (target - seaAudioFade) * Math.min(1, dt * 2.5);
+    if (Math.abs(target - seaAudioFade) < 0.01) seaAudioFade = target;
+    seaAudio.volume = Math.max(0, Math.min(0.35, seaAudioFade));
+    if (seaAudioWanted) {
+      if (seaAudio.paused) seaAudio.play().catch(() => {});
+    } else if (!seaAudio.paused && seaAudioFade <= 0.01) {
+      try { seaAudio.pause(); } catch {}
+    }
+  }
 
   // Reference image as a soft, distant misty backdrop (hidden near the shore).
   let refBackdrop = null;
@@ -685,7 +679,9 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   function stepBoat(dt, input, time) {
     if (finished || dt <= 0) return { distance, score, hitMonster: false, hitRock: false, docked, finished, stroke: 0 };
     dt = Math.min(dt, 0.05);
-    clock.t.value = time;
+    water.update(time, { x: laneX, z: -distance }, distance, 1);
+    water.mesh.position.z = -distance;
+    syncSeaAudio(dt, true);
     laneCooldown = Math.max(0, laneCooldown - dt);
     slowT = Math.max(0, slowT - dt);
     shakeT = Math.max(0, shakeT - dt);
@@ -766,18 +762,15 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
         if (heroInst) heroInst.mixer.update(dt);
       }
 
-      // Float/tilt on real 3D waves.
+      // Float/tilt on real 3D waves (RealisticRiverWaves).
       const bz = -distance + 0.4;
       const bx = laneX + shakeX;
-      const wh = waveHeight(bx, bz, time);
-      const whFront = waveHeight(bx, bz - 1.2, time);
-      const whBack = waveHeight(bx, bz + 1.2, time);
-      const whLeft = waveHeight(bx - 0.8, bz, time);
-      const whRight = waveHeight(bx + 0.8, bz, time);
-      const outerPitch = Math.atan2(whBack - whFront, 2.4) - (hopY > 0 ? hopVel * 0.008 : 0);
-      const outerRoll = Math.atan2(whRight - whLeft, 1.6) + tilt * 0.35;
-      newBoat.outer.position.set(bx, wh + hopY * 0.9, bz);
-      newBoat.outer.rotation.set(outerPitch, 0, outerRoll);
+      newBoat.outer.position.x = bx;
+      newBoat.outer.position.z = bz;
+      applyBoatBuoyancy(water, newBoat.outer, time, distance, dt, hopY * 0.9);
+      newBoat.outer.rotation.z += tilt * 0.18;
+      if (hopY > 0) newBoat.outer.rotation.x += -hopVel * 0.004;
+      newBoat.outer.rotation.y = 0;
 
       if (heroInst) heroInst.group.visible = !docked;
       playerPos.set(laneX, hopY, -distance);
@@ -787,11 +780,11 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
       // chest as the oars sweep through the water; torso leans with the stroke.
       const bz2 = -distance + 0.4;
       const bx2 = laneX + shakeX;
-      const wh2 = waveHeight(bx2, bz2, time);
-      const pitch2 = Math.atan2(waveHeight(bx2, bz2 + 1.2, time) - waveHeight(bx2, bz2 - 1.2, time), 2.4);
-      const roll2 = Math.atan2(waveHeight(bx2 + 0.8, bz2, time) - waveHeight(bx2 - 0.8, bz2, time), 1.6) + tilt * 0.35;
-      boat3dRoot.position.set(bx2, wh2 + hopY, bz2);
-      boat3dRoot.rotation.set(pitch2, tilt * 0.45, roll2);
+      boat3dRoot.position.x = bx2;
+      boat3dRoot.position.z = bz2;
+      applyBoatBuoyancy(water, boat3dRoot, time, distance, dt, hopY);
+      boat3dRoot.rotation.z += tilt * 0.18;
+      boat3dRoot.rotation.y = tilt * 0.45;
       const b = bakkar3d.bones;
       const armReach = -0.95 - stroke * 0.55; // negative = reach forward/out
       const elbow = -0.45 - pull * 1.05;      // bends toward chest on the pull
@@ -955,7 +948,7 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
       const around = time * f.speed * f.dir + f.phase;
       const bx = laneX + Math.cos(around) * f.radius;
       const bz = -distance + Math.sin(around) * f.radius * 0.55 + f.zOff;
-      const surface = waveHeight(bx, bz, time);
+      const surface = water.heightAt(bx, bz, time, distance);
       let y = surface + f.yOff;
       let pitch = 0;
       if (f.jumpT > 4.5) {
@@ -1000,11 +993,22 @@ export async function createNile(scene, baseUrl = '/assets/', opts = {}) {
   }
 
   function updateVisuals(time) {
-    clock.t.value = time;
+    water.update(time, { x: laneX, z: -distance }, distance, 0);
+    water.mesh.position.z = -distance;
+    syncSeaAudio(0.016, false);
   }
 
   function dispose() {
+    try {
+      if (seaAudio) {
+        seaAudio.pause();
+        seaAudio.src = '';
+        seaAudio.load?.();
+      }
+    } catch {}
+    seaAudio = null;
     root.removeFromParent();
+    water.dispose?.();
     fishGroup.traverse((o) => {
       if (o.geometry) o.geometry.dispose?.();
       if (o.material) {
