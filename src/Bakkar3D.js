@@ -197,7 +197,7 @@ const MAGNIFIC_CONFIG = {
   // Bobo: use the arms-open jump GLB as the base model/Jump, and pull
   // Run/Idle/Hit from the main Bobo GLB; Row (Nile) comes from Bobo_Row.glb.
   bobo:   { file: 'Bobo_Jump_Arms_Open.glb',          scale: 2.05 / 1.7, extraAnimFile: 'Bobo_Run_Idle_Jump_Hit.glb', rowFile: 'Bobo_Row.glb' },
-  mazin:  { file: 'Mazin_Run.glb',  scale: 0.92, extraAnimFile: 'Mazin_Run_Idle_Jump_Hit_Row.glb', jumpFile: 'Mazin_Jump.glb' },
+  mazin:  { file: 'Mazin_Run.glb',  scale: 0.92, extraAnimFile: 'Mazin_Run_Idle_Jump_Hit_Row.glb', jumpFile: 'Mazin_Jump.glb', idleFile: 'Mazin_Idle.glb' },
   hady:   { file: 'Hady_Run_Idle_Jump_Hit_Row.glb',   scale: 1.0 },
   trikos: { file: 'Trikos_Run_Idle_Jump_Hit_Row.glb', scale: 1.0 },
 };
@@ -252,6 +252,18 @@ export async function loadMagnificHero(heroId, baseUrl = '/assets/') {
         animations = animations.filter((a) => a.name !== 'Jump').concat([jumpClip]);
       }
     } catch (err) { console.warn('[hero3d] jump override failed', heroId, err); }
+  }
+
+  // Optional dedicated idle clip override.
+  if (cfg.idleFile) {
+    try {
+      const g = await makeGLTFLoader().loadAsync(baseUrl + cfg.idleFile);
+      const idleClip = (g.animations || [])[0];
+      if (idleClip) {
+        idleClip.name = 'Idle';
+        animations = animations.filter((a) => a.name !== 'Idle').concat([idleClip]);
+      }
+    } catch (err) { console.warn('[hero3d] idle override failed', heroId, err); }
   }
 
   // Optional Row clip (for the Nile rowing stage). Kept separate so base map
